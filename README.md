@@ -13,6 +13,7 @@ Paste this into your Claude Code, Codex or Pi chat:
 Connect my assistant. If the connection feature (ai-talk) is missing, read INSTALL.md at https://github.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist and install it first. If something is blocked, ask me to allow it.
 ```
 
+- **In Codex, first** type `/permissions` and pick **1. Ask for approval**, so that it asks you instead of getting stuck.
 - When you are asked whether something may run, read it and allow it. The only thing you type yourself is the one step the AI tells you at the end.
 
 ## Every time

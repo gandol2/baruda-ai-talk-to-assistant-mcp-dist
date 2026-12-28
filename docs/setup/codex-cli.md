@@ -7,6 +7,8 @@
 
 ## 1. 등록 (한 번만)
 
+채팅으로 설치할 때 Codex 가 "네트워크 제한"이나 "권한 요청 자동 거절"이라고 하면 `/permissions` → **1. Ask for approval** 을 고르고 다시 부탁한다(0.180.0 에서 확인).
+
 ```powershell
 # Windows
 bun "$env:LOCALAPPDATA\ai-talk-to-assistant-mcp\app\packages\adapters\codex-cli\src\setup.ts"

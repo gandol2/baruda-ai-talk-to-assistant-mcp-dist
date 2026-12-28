@@ -1,14 +1,14 @@
 ai-talk-to-assistant-mcp — public distribution bundle
 source: https://github.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist
-built: 2026-12-28T06:16:16.628Z
+built: 2026-12-28T06:21:55.703Z
 files: 67
 
 65329466f9fdfdef81dfc65332c2ad2ee068f04c07ec01f113e04e1e96807519      487  .claude-plugin/marketplace.json
 b956a5fd00b52133c89b22bdd4e2aaf6627b40f591aa1857525b47c7a6efd47f    11545  LICENSE
 b96121b413ac81fdebcc9ff065ce4a71d2abacbf13641fa6463149b3ce22139b      728  NOTICE
 adad29ef0c65c2bcea18429edbc886d4e3e825673b148c080f52fe00c9b43bf7     3383  PROTOCOL.md
-15b6b48ef27bbbb29458787c69405adbd4e9d9e6d212bc6d324277ec646e97aa     3618  README.md
-546c819ebea4c70a88c8e6a5c80ad11c3e4c3db9dba1fa402ed052ee928ec53a     5380  README.ko.md
+28930e72bfe13def6d3aa6c76d9e2bb885eeac80d632462eac4cc567d1162888     3740  README.md
+c2f718be8be043ef8592a5a6020d26d31572544e4829941fd1fec63c2a3d3c6f     5558  README.ko.md
 ba2808bfb3f0d283a60f8c06088169a41dd3b15c9c6dceddeb9e972101fe8ec3     9246  INSTALL.md
 c7f8179bbd2788f6f4362275653de8a602b8630ac00498b4a4aee7afe482f917     6442  install.sh
 691fb612346e625ef31fb42229142fab7ead5912d170979337c5a910daf46a53    12776  uninstall.ps1
@@ -16,7 +16,7 @@ c7f8179bbd2788f6f4362275653de8a602b8630ac00498b4a4aee7afe482f917     6442  insta
 1da7e102fc5db17765acc788942cc4e19180fc52887c83f91f5cdd90f5633145     8052  install.ps1
 9e1f58f5b95c42afa87ee7a17b5d2b53bfb614821b44d830561b93ea9806b08b      537  package.json
 16ecb23a2eed3bef2ad67ba1c1a1179cb895b2efcc0eef0ce0a3488a05bc4050     5350  docs/setup/claude-code.md
-b887a5f8ff66ae51ab5853f47edaa285e534dbf5514c026335050e7a5510f35e    11287  docs/setup/codex-cli.md
+eca3a15b0cbaf4c8c5f2a83561b23bef9434c777c3bbbbe3c5ec51dd4d014b2d    11500  docs/setup/codex-cli.md
 89de0bf0127026678d45967c55cf4b782f0aee26f68193268a47e65bd066d8f8     7575  docs/setup/pi-agent.md
 7cda4ec786c166a52b2929c26f92ef62f2a705583f8b6982c425bd5ed315e143     5824  docs/sources.md
 a2b33b600a68af9303dae6d869ecf61886ab8446a201976598eeec1384af80c7      534  packages/core/package.json
