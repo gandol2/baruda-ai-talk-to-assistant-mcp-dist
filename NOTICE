@@ -1,0 +1,11 @@
+ai-talk-to-assistant-mcp
+
+Based on claude-talk-to-assistant-mcp (https://github.com/gandol2/claude-talk-to-assistant-mcp, Apache License 2.0):
+the channel protocol, pairing flow, error hints, Claude Code plugin structure and hook rules were ported from it.
+
+That project in turn modeled its channel server structure (MCP channel declaration, reply tool,
+permission notification handling, shutdown handling) on the Telegram and fakechat channel plugins
+from https://github.com/anthropics/claude-plugins-official (Apache License 2.0).
+
+Additions in this project: the runtime-agnostic channel core, the Cloudflare Quick Tunnel manager
+(cloudflared), the /session endpoint, and the Codex CLI and Pi Agent adapter drafts.

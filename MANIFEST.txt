@@ -1,0 +1,53 @@
+ai-talk-to-assistant-mcp — public distribution bundle
+source: https://github.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist
+built: 2026-12-28T04:24:14.021Z
+files: 48
+
+d0c1f9d4aeeffb63be889f1c7cd8a4d7ad4fedbc57fabe5008e75aa764a5ddcb      352  .claude-plugin/marketplace.json
+dfd016a63459229ceb791be757c3bede084fb22303c36b61342db1b8f58cc450    11344  LICENSE
+fd5f96f53d3df83523610a107431a0c269571f8e5064ebc60b2dfcf584d6a430      717  NOTICE
+127c5b3581a68bd4d9ebba49761a84629d8db4a0d271d3a6d463c961b7cf5356     2500  PROTOCOL.md
+e679ded446923be0218a6b70e063a5d5a7c08f7c7bc66ce1208aef3e5133291c     3122  README.md
+4c42dfa500aebbe8bbd9f849d56af85c3fa0e607c959d3f821d42234d398b901     5147  README.ko.md
+91878e307a327682e6ece18955ec4e855f09261715996663d575689d929ce84d     4746  INSTALL.md
+8b7a604bdaed295c885c8ddb80ab9b8a618b7d78909bb5ff9259530d36e678a5     5478  install.sh
+1d667a7598694a882c922ac92127e56036440237c9839ed0de5ecb9f273ec7f4     5335  install.ps1
+c55406e6cb27059cb609483266a2cfe6b34b19ac92646801e40650d5fdf92397      537  package.json
+9be6369299e94218a8267a0ec131172fc85094ea2f6aa509d60a4793aa2e2f88     4671  docs/setup/claude-code.md
+9724732e2a4a7e5913a84ac36870a8fbdc98f573da0598fe6a3a3bf81e359236     4566  docs/setup/codex-cli.md
+93dc41072a6bb79f381f3dda0f5b68b3f734e8320102b468e043981af57c6301     3399  docs/setup/pi-agent.md
+d788b089218e2cd073e10be1559b4859d042553b77dacdeaa123d3d202515416     5790  docs/sources.md
+1a0ee98d8e9475c8a16b1e0777495f44f5aba4aac39c09ec9a0dd3a8a4cfd11c      534  packages/core/package.json
+31b56c1416a7db75e04d315e065d5c182accb6ff476426e31a63714a7c7f4bbc    25694  packages/core/src/channel.ts
+ebfdaac4bba462e70021d02a116aa065b13b81a6270503840fd1c1596516c10d    17097  packages/core/src/cloudflared.ts
+235e7c337d85777d65f03ce0f8483fc1b3c0c4977f0b903ebdb945d75e2bc0ef     4377  packages/core/src/http-server.ts
+61ad39dd190efee47f41d9588770113bf630c1a5749536010fa304b0f425b9e4     1702  packages/core/src/inbox.ts
+4ecc8595537f9a3de1b18cd3b279f88d18b5358ae39d3289a62c72af4b066854     1541  packages/core/src/index.ts
+ab85d0d3c2fc749f887775fbf447f94e0e797aa218e500ab91fd9f960c33cab5    14822  packages/core/src/tunnel.ts
+faeccbbd9ef857a727f6cca622f7fa8a49f7da0489baa539d14558427d29666d     3920  packages/core/src/types.ts
+3b11100729950fd3ce77bb13935c5888e99fb7dfa97ec06b20ba24255c2e8660      419  packages/adapters/claude-code/package.json
+a7244ca9657b32701f452e3754e36f26fe84d7d566a45a77e327229113196f9e      321  packages/adapters/claude-code/.claude-plugin/plugin.json
+c96a7167b1e1775f6158c39e021d2d146108b6b614d5b21738d6f83ff82f253f      165  packages/adapters/claude-code/.mcp.json
+7fc6b7de7294be6a71483f2e266a90abc87babc19dd4fe039754b6122df252ee    15684  packages/adapters/claude-code/server.ts
+6003676de7e1951ceaa7a3987ef010e5a6de282a0ab30196633d6e392c09482f     4772  packages/adapters/claude-code/claude-session.ts
+68fcba5a3a3b62eb3ab6fc8f973f8aa05a61bf121f3b66088b4fae471a9540f0     2082  packages/adapters/claude-code/session-hint.ts
+54f86332fa75a8516db33744cd78b63ccd66f31bd2d6750f60109ebaffd4edca     4601  packages/adapters/claude-code/hooks/guard.ts
+6c6905b9152e65b8c93657ed5ef05c7733e621ac8238ec4cef5a4d9a19d77c40      238  packages/adapters/claude-code/hooks/hooks.json
+fc130ec283633b8c802bcd36b4d45a8d30b97522568eb7a300d49f3c14acefc3     2059  packages/adapters/claude-code/skills/on/SKILL.md
+68f79a4bd205183ea81f5392b2dd6b0372ff6671c7fca2e2d8446bca0334d898      389  packages/adapters/claude-code/skills/off/SKILL.md
+651439cd1d6bab525c85d69b7fb49cb7fd1846b8d4517ded3ca446325251f2ed      341  packages/adapters/claude-code/skills/status/SKILL.md
+f23d00a8ef2b20a69f8ce87bfc562c9bfdddfe087a0dd973d8252b92d6bd8a33      475  packages/adapters/codex-cli/package.json
+66739d2905cb43187fcd6017411bb333e921e07f8ad0fff8b0d28b659acbfa4b    17174  packages/adapters/codex-cli/src/bridge.ts
+a116a2e12f8b28eca9c1ccc47823847842822b7e144365148f970c24cf22f873     1554  packages/adapters/codex-cli/src/config.ts
+c80e0495299865804a45714c8bc52dab2cb219dac5b6eed45ed364d43f0a0a97      584  packages/adapters/codex-cli/src/index.ts
+9e3803116f481d8e79201d31973ac992c259aae98babb3572c358a414b9c9586     8690  packages/adapters/codex-cli/src/mcp-server.ts
+bd031fb620c6dabb904351aca9cc7973ef316f1b5450af48a218f861ae28768b     2517  packages/adapters/codex-cli/src/server.ts
+8fb050a9787df53562adb4a33e63ca30be1a467dd2c119fa15081bffbb4d3aeb     2622  packages/adapters/codex-cli/src/session.ts
+384ecb788fba9226df66edfbc493925e5a8dcc46ee77295b1fee2db61a0cdf80      469  packages/adapters/pi-agent/package.json
+faeb4f15c315696f9264b67c5b69cc31bc157349a70cf4bd09f806ef6ac015dc     1625  packages/adapters/pi-agent/src/config.ts
+c0675df34800014a4c8976940f2bfcadddad3dc4b1532770d028f22b89cda62a      557  packages/adapters/pi-agent/src/index.ts
+f5c70d19b9f734386e4472104ce8dc8e3c357ecc734643b42b9fb96a8ef4c00f     8714  packages/adapters/pi-agent/src/mcp-server.ts
+000233da32e5af12f46108225784f17bf4dc14a8b712d7bd30fed70758aed226    14642  packages/adapters/pi-agent/src/rpc-bridge.ts
+24e0c26054c05b054e93bf97625fa7c98d90c3d555bfadb8707a61be674e0b4c     2536  packages/adapters/pi-agent/src/server.ts
+8440aa13bfdecde06ab7ff3e6a3f6d8f8901603cbff3793aeaf74a056dfe1050     2740  packages/adapters/pi-agent/src/session.ts
+55c152dd8dc14410b15f6e1c2269ff782bfce50a290498da99039e9fe1cfa542       99  .gitignore

@@ -1,0 +1,65 @@
+# ai-talk-to-assistant-mcp
+
+Let a remote AI assistant (Pickle, ChatGPT, Claude, …) send instructions into a local CLI coding
+agent session — **Claude Code**, **Codex CLI** or **Pi Agent** — and read its answers.
+No Tailscale account: the channel uses **Cloudflare Quick Tunnel** (`cloudflared` is downloaded
+automatically on first use, SHA-256 verified).
+
+한국어 안내: **[README.ko.md](README.ko.md)**
+
+```
+[assistant] ──https://<random>.trycloudflare.com + one-time code──▶ [ai-talk] ──▶ [Claude Code | Codex CLI | Pi Agent]
+```
+
+## Install (one time)
+
+Default home, no admin rights: `~/.ai-talk-to-assistant-mcp/` (macOS/Linux) ·
+`%LOCALAPPDATA%\ai-talk-to-assistant-mcp\` (Windows). Override with `AI_TALK_HOME`.
+This creates `app/` (the bundle) and `bin/cloudflared(.exe)`.
+
+- **macOS / Linux**
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist/main/install.sh | bash
+  ```
+- **Windows (PowerShell)**
+  ```powershell
+  irm https://raw.githubusercontent.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist/main/install.ps1 | iex
+  ```
+
+Manual install and details: [INSTALL.md](INSTALL.md). Public distribution repo:
+https://github.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist (source repo is private; the dist repo holds the runnable bundle only).
+
+## Setup prompt for your LLM (paste as-is)
+
+Replace `<agent>` with `Claude Code`, `Codex CLI` or `Pi Agent`:
+
+```
+ai-talk is installed on this computer at ~/.ai-talk-to-assistant-mcp/app
+(Windows: %LOCALAPPDATA%\ai-talk-to-assistant-mcp\app).
+Read INSTALL.md and docs/setup/<agent>.md in that folder and set it up for <agent> exactly as written.
+Then give me the one command I type to open the channel.
+```
+
+## Daily use
+
+1. In the coding agent session, open the channel (Claude Code: `/ai-talk:on`).
+2. Paste the invite (address + 4-digit code, 2 minutes, single use) to your assistant.
+3. Work; the assistant talks to the session. Close with `/ai-talk:off` (or ask the assistant to disconnect).
+
+Per-agent guides: [Claude Code](docs/setup/claude-code.md) · [Codex CLI](docs/setup/codex-cli.md) · [Pi Agent](docs/setup/pi-agent.md)
+
+## Quick Tunnel notes
+
+- Account-less `trycloudflare.com` URL; **changes every time the channel is opened** and works only while open.
+- `cloudflared` is resolved as `CLOUDFLARED_PATH` → `PATH` → `~/.ai-talk-to-assistant-mcp/bin/` → auto-download
+  from GitHub Releases (verified against the asset's SHA-256 digest).
+- Text only (no files/images). Long polling (`/events?wait=25`), not SSE. No uptime guarantee; single edge connection.
+- Security: closed until the user opens it; 4-digit single-use code (3 wrong tries void it); session token in memory only;
+  the assistant cannot approve tools, `git push`, open PRs or open the channel (Claude Code hook enforces this).
+
+## More
+
+- [INSTALL.md](INSTALL.md) — install & first run (LLM-readable)
+- [PROTOCOL.md](PROTOCOL.md) — what the assistant reads at `/guide`
+- [docs/sources.md](docs/sources.md) — documentation checked (Context7 + official docs)
+- [LICENSE](LICENSE) · [NOTICE](NOTICE)

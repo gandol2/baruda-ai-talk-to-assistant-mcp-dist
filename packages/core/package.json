@@ -1,0 +1,20 @@
+{
+  "name": "ai-talk-core",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "Runtime-agnostic channel core (HTTP protocol, pairing, security) and Cloudflare Quick Tunnel manager with automatic cloudflared installation.",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./tunnel": "./src/tunnel.ts",
+    "./cloudflared": "./src/cloudflared.ts"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

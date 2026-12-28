@@ -1,0 +1,88 @@
+# INSTALL — ai-talk-to-assistant-mcp
+
+설치·첫 실행 안내입니다. 사람이 읽어도 되고, **LLM 에이전트가 이 문서를 읽고 그대로 실행해도 되게** 적었습니다.
+(English summary at the bottom.)
+
+## 0. 무엇이 설치되나
+
+| 항목 | 경로 |
+|---|---|
+| 기준 홈(기본값) | macOS/Linux `~/.ai-talk-to-assistant-mcp` · Windows `%LOCALAPPDATA%\ai-talk-to-assistant-mcp` (환경 변수 `AI_TALK_HOME` 으로 변경) |
+| 실행 번들 | `<홈>/app/` (공개 배포 저장소 `baruda-ai-talk-to-assistant-mcp-dist` 의 `main` 번들) |
+| cloudflared | `<홈>/bin/cloudflared` (Windows `bin\cloudflared.exe`) |
+
+## 1. 설치
+
+**macOS / Linux** — 터미널:
+```sh
+curl -fsSL https://raw.githubusercontent.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist/main/install.sh | bash
+```
+**Windows** — PowerShell:
+```powershell
+irm https://raw.githubusercontent.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist/main/install.ps1 | iex
+```
+
+수동 설치(오프라인 포함):
+```sh
+git clone --depth 1 https://github.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist.git /tmp/ai-talk-dist
+bash /tmp/ai-talk-dist/install.sh            # 또는: sh /tmp/ai-talk-dist/install.sh
+```
+```powershell
+git clone --depth 1 https://github.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist.git $env:TEMP\ai-talk-dist
+powershell -ExecutionPolicy Bypass -File $env:TEMP\ai-talk-dist\install.ps1
+```
+
+`install.sh` / `install.ps1` 이 하는 일:
+1. 번들을 `<홈>/app/` 에 푼다.
+2. `cloudflared` 를 `<홈>/bin/` 에 준비한다 — 이미 있으면 그대로, 없으면 GitHub Releases(cloudflare/cloudflared)에서
+   OS/아키텍처에 맞는 공식 파일을 받아 **SHA-256(자산 digest)** 검증 후 설치한다(관리자 권한 불필요).
+3. `bun` 이 있으면 `<홈>/app` 에서 의존성(`@modelcontextprotocol/sdk`, `zod`)을 설치한다.
+4. 아무것도 삭제하지 않는다(`app/` 만 새 번들로 교체).
+
+오프라인 시험용 개발 옵션: `AI_TALK_BUNDLE_FILE=<tar.gz 경로>` 로 번들 파일을 직접 지정할 수 있다.
+
+## 2. 준비물 확인
+
+```sh
+bun --version                         # 없으면: https://bun.sh  (macOS/Linux: curl -fsSL https://bun.com/install | bash)
+"${AI_TALK_HOME:-$HOME/.ai-talk-to-assistant-mcp}/bin/cloudflared" --version
+claude --version                      # Claude Code 를 쓸 때 (2.1.234 이상)
+codex --version                       # Codex CLI 를 쓸 때
+pi --version                          # Pi Agent 를 쓸 때
+```
+
+## 3. 에이전트별 설정
+
+| 에이전트 | 문서 | 한 줄 요약 |
+|---|---|---|
+| Claude Code | [docs/setup/claude-code.md](docs/setup/claude-code.md) | `claude plugin marketplace add <홈>/app` → `claude plugin install ai-talk@ai-talk-local` → 개발 채널 플래그로 시작 → `/ai-talk:on` |
+| Codex CLI | [docs/setup/codex-cli.md](docs/setup/codex-cli.md) | `~/.codex/config.toml` 에 `[mcp_servers.ai-talk]` 추가(초안, PC 실측 필요) |
+| Pi Agent | [docs/setup/pi-agent.md](docs/setup/pi-agent.md) | `~/.pi/agent/mcp.json` 에 `ai-talk` 항목 추가 또는 `pi mcp add`(초안, PC 실측 필요) |
+
+## 4. 동작 확인
+
+- 채널을 열면 주소가 `https://<무작위>.trycloudflare.com/<세션ID8자리>-<16자리>/guide` 로 나온다.
+- 어시스턴트가 그 주소의 `/guide` 를 읽고 `POST .../pair {code, guide_key}` 로 연결한다(코드 2분·1회용·3번 틀리면 폐기).
+- 문제가 생기면 에이전트의 stderr 로그에 `ai-talk channel:` 줄이 남는다.
+
+## 5. 환경 변수
+
+| 변수 | 기본값 | 설명 |
+|---|---|---|
+| `AI_TALK_HOME` | `~/.ai-talk-to-assistant-mcp` / `%LOCALAPPDATA%\ai-talk-to-assistant-mcp` | 기준 홈(`app/`, `bin/`) |
+| `CLOUDFLARED_PATH` | (없음) | cloudflared 실행 파일 직접 지정 |
+| `AI_TALK_CLOUDFLARED_AUTO_INSTALL` | `1` | `0` 이면 자동 다운로드 안 함 |
+| `AI_TALK_ALLOW_UNVERIFIED_CLOUDFLARED` | (없음) | `1` 이면 SHA-256 을 못 구해도 설치(권장 안 함) |
+| `AI_TALK_LANG` | 시스템 로캘 | 안내문 언어 `ko` / `en` |
+| `AI_TALK_PORT` | `0`(빈 포트) | 로컬 127.0.0.1 HTTP 포트 |
+| `AI_TALK_MAX_WAIT` | `25`(최대 50) | `/events` 롱폴링 최대 초 |
+| `AI_TALK_LOCAL` | (없음) | `1` 이면 항상 local 모드(터널 없음) |
+
+---
+
+## English summary
+
+Default home: `~/.ai-talk-to-assistant-mcp` (macOS/Linux) or `%LOCALAPPDATA%\ai-talk-to-assistant-mcp` (Windows),
+override with `AI_TALK_HOME`. The installer puts the bundle in `app/` and `cloudflared` in `bin/`
+(installed automatically when missing: official GitHub release asset, SHA-256 verified; override with `CLOUDFLARED_PATH`).
+Then follow `docs/setup/claude-code.md`, `docs/setup/codex-cli.md` or `docs/setup/pi-agent.md`.

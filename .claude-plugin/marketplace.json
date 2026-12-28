@@ -1,0 +1,11 @@
+{
+  "name": "ai-talk-local",
+  "owner": { "name": "gandol2" },
+  "plugins": [
+    {
+      "name": "ai-talk",
+      "source": "./packages/adapters/claude-code",
+      "description": "Lets a remote AI assistant send instructions into this Claude Code session over a channel you open and close (Cloudflare Quick Tunnel, no Tailscale needed)."
+    }
+  ]
+}

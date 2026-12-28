@@ -1,0 +1,6 @@
+{
+  "name": "ai-talk",
+  "description": "Channel for a remote AI assistant over Cloudflare Quick Tunnel (no Tailscale needed). The user opens it with /ai-talk:on (one-time 4-digit code) and closes it with /ai-talk:off.",
+  "version": "0.1.0",
+  "keywords": ["channel", "mcp", "assistant", "cloudflare", "quick-tunnel"]
+}
