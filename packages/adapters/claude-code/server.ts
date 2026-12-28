@@ -22,9 +22,12 @@ import {
   ChannelHttpServer,
   MessageInbox,
   QuickTunnel,
+  checkForUpdate,
   detectLang,
   openFailedText,
   openedText,
+  updateHowTo,
+  updateLine,
   type InboundMeta,
   type QuickTunnelOptions,
   type StatusEvent,
@@ -33,7 +36,7 @@ import { ClaudeCodeSession } from './claude-session.ts'
 import { mailFile, removeState, sweep, writeState } from './mailbox.ts'
 
 const NAME = 'ai-talk'
-const VERSION = '0.3.1'
+const VERSION = '0.4.0'
 const log = (s: string): void => {
   process.stderr.write(`${NAME} channel: ${s}\n`)
 }
@@ -249,6 +252,8 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
         const secondsRaw = args.seconds
         const seconds = typeof secondsRaw === 'number' ? secondsRaw : Number(secondsRaw ?? undefined)
         const local = args.local === true || env.AI_TALK_LOCAL === '1' || env.REMOTE_ASSISTANT_LOCAL === '1'
+        // Asked at the same time, so it does not add to the waiting.
+        const looking = checkForUpdate('claude')
         const opened = await channel.openChannel({ seconds: Number.isFinite(seconds) ? seconds : undefined, local })
         if (!opened.ok) {
           return text(
@@ -258,6 +263,7 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
           )
         }
         publish()
+        const update = await looking
         return text(
           [
             sessionLine(opened.session),
@@ -270,7 +276,7 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
             ...(opened.warning ? ['Warning: an assistant is already connected. When the new code is used, the current connection is cut.'] : []),
           ].join('\n') +
             forClaude(
-              `First call PushNotification once if that tool exists, with one plain line that the chat is ready for the assistant (chat name, no address, no code). Then, with no tool call after it (earlier text may be hidden), make the text between the lines your final message, exactly as it is. Keep the code block unchanged; add nothing and translate only if the user writes in another language.\n-----\n${openedText(opened, LANG)}\n-----`,
+              `First call PushNotification once if that tool exists, with one plain line that the chat is ready for the assistant (chat name, no address, no code). Then, with no tool call after it (earlier text may be hidden), make the text between the lines your final message, exactly as it is. Keep the code block unchanged; add nothing and translate only if the user writes in another language.\n-----\n${openedText(opened, LANG, update ? updateLine(update, 'claude', LANG) : '')}\n-----${update ? `\n${updateHowTo('claude')}` : ''}`,
             ),
         )
       }

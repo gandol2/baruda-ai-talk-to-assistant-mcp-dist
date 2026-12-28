@@ -15,7 +15,8 @@ const minutes = (seconds: number, lang: 'ko' | 'en'): string => {
   return seconds < 60 ? `${seconds} seconds` : seconds % 60 ? `${whole} min ${seconds % 60} s` : `${whole} minute${whole === 1 ? '' : 's'}`
 }
 
-export function openedText(opened: Opened, lang: 'ko' | 'en'): string {
+/** `update`: a line from updateLine(), when there is a newer version. */
+export function openedText(opened: Opened, lang: 'ko' | 'en', update = ''): string {
   const rename = renameHint(opened.session.agent, lang)
   const lines =
     lang === 'ko'
@@ -45,6 +46,7 @@ export function openedText(opened: Opened, lang: 'ko' | 'en'): string {
           ...(opened.local ? ['- Only an assistant on this computer can connect right now.'] : []),
           ...(opened.warning ? ['- An assistant is already connected. It will be disconnected when the new one connects.'] : []),
         ]
+  if (update) lines.push(`- ${update}`)
   return lines.join('\n')
 }
 

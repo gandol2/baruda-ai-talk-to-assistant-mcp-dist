@@ -1,7 +1,7 @@
 {
   "name": "ai-talk",
   "description": "Connect a remote AI assistant to this chat. Say \"connect my assistant\" (비서 연결해 줘) or type /ai-talk:on; closing the chat ends the connection.",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "author": { "name": "gandol2" },
   "keywords": ["channel", "mcp", "assistant", "cloudflare", "quick-tunnel"]
 }

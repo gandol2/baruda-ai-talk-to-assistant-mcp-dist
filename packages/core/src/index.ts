@@ -38,6 +38,8 @@ export {
   renameHint,
 } from './channel.ts'
 export { openFailedText, openedText } from './messages.ts'
+export { checkForUpdate, updateHowTo, updateLine } from './update.ts'
+export type { UpdateAgent, UpdateState } from './update.ts'
 export type { ChannelOptions, ChannelStatus, OpenChannelOptions, OpenChannelResult } from './channel.ts'
 
 export { createTunnelVerifier, PROBE_HEADER } from './ready.ts'

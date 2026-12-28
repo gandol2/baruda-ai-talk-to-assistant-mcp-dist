@@ -19,8 +19,8 @@
  */
 
 import { randomBytes } from 'node:crypto'
-import { Channel, ChannelHttpServer, QuickTunnel, detectLang } from '../../../core/src/index.ts'
-import type { Tunnel } from '../../../core/src/index.ts'
+import { Channel, ChannelHttpServer, QuickTunnel, checkForUpdate, detectLang, updateHowTo, updateLine } from '../../../core/src/index.ts'
+import type { Tunnel, UpdateState } from '../../../core/src/index.ts'
 import { sanitizeTerminal } from '../src/bridge-cli.ts'
 import { piShortId, sanitizePiProject } from '../src/session.ts'
 
@@ -71,6 +71,8 @@ export interface PiApi {
 export interface AiTalkExtensionOptions {
   env?: NodeJS.ProcessEnv
   createTunnel?: () => Tunnel | null
+  /** Looks for a newer version. */
+  lookForUpdate?: () => Promise<UpdateState | null>
   /** How long a sent message may stay without appearing in the session. Default 60 s. */
   startTimeoutMs?: number
   /** How often a waiting queue looks for an idle Pi. Default 500 ms. */
@@ -106,6 +108,9 @@ const COMPLETIONS = [
 
 /** ai-talk MCP tools (the older setup): the same rule applies to them as to our own tools. */
 const CHANNEL_TOOL_RE = /^mcp__ai[_-]talk__channel_(on|off)$/
+
+/** Replacing the installed programs is the user's decision, never the assistant's. */
+const UPDATE_RE = /ai-talk[\s\S]*(?:\bupdate\.ts|install\.(?:ps1|sh))\b/i
 
 /** Every message of the remote assistant starts with this; typed text that carries it counts as remote too. */
 const REMOTE_MARK_RE = /\[ai-talk [0-9a-f]{12}\]/
@@ -151,6 +156,13 @@ export function createAiTalkExtension(options: AiTalkExtensionOptions = {}): (pi
     const t = (ko: string, en: string): string => (lang === 'ko' ? ko : en)
     const startTimeoutMs = options.startTimeoutMs ?? 60_000
     const pollMs = options.pollMs ?? 500
+    const lookForUpdate = options.lookForUpdate ?? (() => checkForUpdate('pi', { env }))
+    /** Told on screen. Not awaited: neither the start nor the connection waits for it. */
+    const tellUpdate = (ctx: PiContext): void => {
+      void lookForUpdate().then(state => {
+        if (state) notify({ ctx }, updateLine(state, 'pi', lang))
+      })
+    }
     let live: Live | null = null
     // Who the current run belongs to. 'other' sticks until the run settles.
     let run: 'none' | 'user' | 'other' = 'none'
@@ -341,7 +353,15 @@ export function createAiTalkExtension(options: AiTalkExtensionOptions = {}): (pi
       })
     })
 
+    pi.on('session_start', (event, ctx) => {
+      // After /reload the new version runs already.
+      if (ctx.mode === 'tui' && env.AI_TALK_BRIDGE !== '1' && event?.reason !== 'reload') tellUpdate(ctx)
+    })
+
     pi.on('tool_call', event => {
+      if (run !== 'user' && UPDATE_RE.test(String(event?.input?.command ?? ''))) {
+        return { block: true, reason: 'Only the user can decide to install or update ai-talk, by typing it in this chat.' }
+      }
       if (run === 'user' || !CHANNEL_TOOL_RE.test(String(event?.toolName))) return
       return { block: true, reason: 'Only the user can open or close an ai-talk channel.' }
     })
@@ -489,6 +509,7 @@ export function createAiTalkExtension(options: AiTalkExtensionOptions = {}): (pi
     const start = (ctx: PiContext, command: AiTalkCommand): Promise<{ ok: boolean; message: string }> => {
       const l = (live ??= create(ctx))
       l.ctx = ctx
+      tellUpdate(ctx)
       ui(l, u => u.setStatus('ai-talk', t('비서 연결: 준비 중…', 'Assistant: getting ready…')))
       return open(l, command)
     }
@@ -542,7 +563,7 @@ export function createAiTalkExtension(options: AiTalkExtensionOptions = {}): (pi
       description:
         "Connect the user's remote assistant to this chat. Use when the user asks in their own words, e.g. \"비서 연결해 줘\" or \"connect my assistant\". The connection details are shown on the user's screen, not to you. Works only for a request the user typed.",
       promptSnippet: 'Connect the user\'s remote assistant ("비서 연결해 줘")',
-      promptGuidelines: ['For "비서 연결해 줘" and similar, call ai_talk_open; never write a connection address or code yourself.'],
+      promptGuidelines: ['For "비서 연결해 줘" and similar, call ai_talk_open; never write a connection address or code yourself.', updateHowTo('pi')],
       parameters: { type: 'object', properties: { local: { type: 'boolean', description: 'true only if the user says the assistant runs on this same PC' } } },
       execute: async (_id, params, signal, _onUpdate, ctx) => {
         if (run !== 'user') return notTyped()

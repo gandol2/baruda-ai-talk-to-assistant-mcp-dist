@@ -7,6 +7,7 @@
  * 채널이 시작한 턴에서(판정은 policy.ts):
  *   - push / PR·릴리스·저장소 생성 / GitHub API 쓰기 / 패키지 게시  → 거부
  *   - 이슈·댓글 게시, 정적으로 알 수 없는 git/gh 실행               → 사용자에게 확인(ask)
+ *   - ai-talk 설치·업데이트 실행                                     → 거부
  *   - 채널 열기 도구(channel_on)                                     → 거부
  *   (그 밖의 셸 명령은 현재 권한 모드를 따른다. bypass 모드면 묻지 않는다.)
  *
@@ -117,6 +118,11 @@ async function main(): Promise<void> {
     decision = judge(command, tool === 'PowerShell' ? 'ps' : 'bash')?.decision
   } catch {
     return out('ask', 'ai-talk guard could not check this command. Approve it only if it publishes nothing outside this machine.')
+  }
+
+  // Replacing the installed programs is the user's decision, never the assistant's.
+  if (/ai-talk[\s\S]*(?:\bupdate\.ts|install\.(?:ps1|sh))\b/i.test(command)) {
+    return out(origin === 'channel' ? 'deny' : 'ask', 'Only the user can decide to install or update ai-talk, by typing it in this chat.')
   }
 
   if (origin === 'unknown') {

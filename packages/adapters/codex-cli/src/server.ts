@@ -9,7 +9,7 @@
  */
 
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
-import { Channel, ChannelHttpServer, MessageInbox, QuickTunnel, detectLang } from '../../../core/src/index.ts'
+import { Channel, ChannelHttpServer, MessageInbox, QuickTunnel, checkForUpdate, detectLang } from '../../../core/src/index.ts'
 import { CodexSession } from './session.ts'
 import { channelInboxSink, createChannelMcpServer } from './mcp-server.ts'
 import type { ChannelInboundMessage } from './mcp-server.ts'
@@ -53,7 +53,10 @@ const channel = new Channel({
   log,
 })
 const httpServer = new ChannelHttpServer(channel, { host: '127.0.0.1', port: requestedPort })
+// A new chat starts this server, and Codex reads the instructions once, now. Waits 1.5 s at most.
+const update = await checkForUpdate('codex')
 const { server } = createChannelMcpServer({
+  update,
   channel,
   inbox,
   log,
