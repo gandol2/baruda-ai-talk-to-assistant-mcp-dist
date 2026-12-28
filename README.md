@@ -29,15 +29,15 @@ This creates `app/` (the bundle) and `bin/cloudflared(.exe)`.
 Manual install and details: [INSTALL.md](INSTALL.md). Public distribution repo:
 https://github.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist (source repo is private; the dist repo holds the runnable bundle only).
 
-## Setup prompt for your LLM (paste as-is)
+## Setup prompt for your LLM (paste once — no manual terminal needed)
 
-Replace `<agent>` with `Claude Code`, `Codex CLI` or `Pi Agent`:
+Paste this directly into your **Claude Code**, **Codex CLI**, or **Pi Agent** session and approve the commands it asks to run:
 
 ```
-ai-talk is installed on this computer at ~/.ai-talk-to-assistant-mcp/app
-(Windows: %LOCALAPPDATA%\ai-talk-to-assistant-mcp\app).
-Read INSTALL.md and docs/setup/<agent>.md in that folder and set it up for <agent> exactly as written.
-Then give me the one command I type to open the channel.
+Read INSTALL.md from https://github.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist first,
+and install ai-talk for my OS (skip install if already present).
+Then read the matching guide in docs/setup/<claude-code|codex-cli|pi-agent>.md for this agent,
+complete the setup and basic check, and give me just the one command to open the channel.
 ```
 
 ## Daily use

@@ -1,14 +1,14 @@
 ai-talk-to-assistant-mcp — public distribution bundle
 source: https://github.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist
-built: 2026-12-28T04:24:14.021Z
+built: 2026-12-28T04:28:22.222Z
 files: 48
 
 d0c1f9d4aeeffb63be889f1c7cd8a4d7ad4fedbc57fabe5008e75aa764a5ddcb      352  .claude-plugin/marketplace.json
 dfd016a63459229ceb791be757c3bede084fb22303c36b61342db1b8f58cc450    11344  LICENSE
 fd5f96f53d3df83523610a107431a0c269571f8e5064ebc60b2dfcf584d6a430      717  NOTICE
 127c5b3581a68bd4d9ebba49761a84629d8db4a0d271d3a6d463c961b7cf5356     2500  PROTOCOL.md
-e679ded446923be0218a6b70e063a5d5a7c08f7c7bc66ce1208aef3e5133291c     3122  README.md
-4c42dfa500aebbe8bbd9f849d56af85c3fa0e607c959d3f821d42234d398b901     5147  README.ko.md
+293718def79970f506f0ab99f480b78d844e1c54fb30e0a44283dc8adc1ce430     3266  README.md
+1136ef56819769871efd4a6f476accc1df532d2cc7ed7544be229aad825fae57     5382  README.ko.md
 91878e307a327682e6ece18955ec4e855f09261715996663d575689d929ce84d     4746  INSTALL.md
 8b7a604bdaed295c885c8ddb80ab9b8a618b7d78909bb5ff9259530d36e678a5     5478  install.sh
 1d667a7598694a882c922ac92127e56036440237c9839ed0de5ecb9f273ec7f4     5335  install.ps1

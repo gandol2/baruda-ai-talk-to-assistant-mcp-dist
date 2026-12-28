@@ -35,15 +35,16 @@
 공개 배포 저장소는 https://github.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist 이고, 여기에는 실행에 필요한 번들만
 `scripts/build-dist.ts` 허용목록으로 골라 올라갑니다(소스 저장소는 비공개). 오프라인/수동 설치, 확인 방법은 [INSTALL.md](INSTALL.md).
 
-## LLM에게 붙여넣는 설정 프롬프트 (짧게)
+## LLM에게 붙여넣는 설치·설정 프롬프트 (한 번에)
 
-`<에이전트>` 자리에 `Claude Code`, `Codex CLI`, `Pi Agent` 중 하나를 적어 붙여넣으세요.
+터미널을 직접 열지 않아도 됩니다. 사용 중인 **Claude Code · Codex CLI · Pi Agent** 채팅창에 아래 문장을 그대로 붙여넣으세요. (권한 허용 창이 뜨면 확인만 눌러 주시면 됩니다.)
 
 ```
-이 컴퓨터에 ai-talk가 설치돼 있어. 기본 경로는 ~/.ai-talk-to-assistant-mcp/app 이야
-(Windows는 %LOCALAPPDATA%\ai-talk-to-assistant-mcp\app).
-그 폴더의 INSTALL.md 와 docs/setup/<에이전트>.md 를 읽고 그대로 설정해 줘.
-끝나면 내가 채널을 열 때 입력할 명령 한 줄만 알려 줘.
+https://github.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist 의 INSTALL.md 를 먼저 읽고,
+현재 OS에 맞춰 ai-talk를 설치(이미 있으면 유지)해 줘.
+그다음 지금 이 세션의 에이전트(Claude Code / Codex CLI / Pi Agent)에 맞는
+docs/setup/<claude-code|codex-cli|pi-agent>.md 를 읽고 설정과 동작 확인까지 마쳐 줘.
+끝나면 내가 채널을 열 때 쓸 명령 한 줄만 알려 줘.
 ```
 
 에이전트별 자세한 설정 문서: [Claude Code](docs/setup/claude-code.md) · [Codex CLI](docs/setup/codex-cli.md) · [Pi Agent](docs/setup/pi-agent.md)
