@@ -35,7 +35,7 @@ import {
 import { ClaudeCodeSession } from './claude-session.ts'
 
 const NAME = 'ai-talk'
-const VERSION = '0.1.1'
+const VERSION = '0.1.2'
 const log = (s: string): void => {
   process.stderr.write(`${NAME} channel: ${s}\n`)
 }

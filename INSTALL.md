@@ -78,6 +78,33 @@ pi --version                          # Pi Agent 를 쓸 때
 | `AI_TALK_MAX_WAIT` | `25`(최대 50) | `/events` 롱폴링 최대 초 |
 | `AI_TALK_LOCAL` | (없음) | `1` 이면 항상 local 모드(터널 없음) |
 
+## 6. 제거
+
+먼저 채널을 닫고(`/ai-talk:off`) ai-talk 을 쓰는 에이전트 세션을 모두 끝낸다.
+
+**Windows** (PowerShell 5.1 · 7):
+```powershell
+powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\ai-talk-to-assistant-mcp\app\uninstall.ps1" -DryRun   # 지울 대상만 보기
+powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\ai-talk-to-assistant-mcp\app\uninstall.ps1"           # 확인 후 제거 (-Yes: 확인 생략)
+```
+**macOS / Linux**:
+```sh
+sh ~/.ai-talk-to-assistant-mcp/app/uninstall.sh --dry-run
+sh ~/.ai-talk-to-assistant-mcp/app/uninstall.sh            # --yes: 확인 생략
+```
+
+지우는 것:
+1. Claude Code 플러그인과 마켓플레이스, Codex·Pi 의 `ai-talk` MCP 등록 — 각 CLI 의 제거 명령을 쓴다. CLI 가 없으면 건너뛰고 알린다. 설정 파일은 직접 고치지 않는다.
+2. 설치 폴더 — 설치 표식(`app/packages/core/src/channel.ts` 와 `app/MANIFEST.txt`)이 있을 때만. 설치가 만들지 않은 파일이 있으면 `app/` 과 `bin/cloudflared*` 만 지우고 나머지는 남긴다. 홈·드라이브 루트·심볼릭 링크/정션은 거부한다.
+3. 세션 힌트 폴더(`CLAUDE_PLUGIN_DATA` 또는 `~/.claude/channels/ai-talk`, `~/.claude/plugins/data/ai-talk-ai-talk-local` 의 `current-session`).
+
+- 입력을 받을 수 없는 환경에서는 `-Yes`/`--yes` 없이 아무것도 지우지 않는다.
+- 실행 중인 채널 서버나 `cloudflared` 가 파일을 잡고 있으면 무엇이 막는지 알리고 끝난다(다른 프로세스를 끝내지 않는다). 닫은 뒤 다시 실행한다.
+- `AI_TALK_HOME` 을 바꿔 설치했다면 같은 값을 주고 실행한다. 프로젝트 범위(`.pi/mcp.json` 등)로 직접 등록한 것은 직접 지운다.
+- Claude Code 가 복사해 둔 플러그인 캐시(`~/.claude/plugins/cache/ai-talk-local/`)는 Claude Code 가 나중에 스스로 정리한다.
+
+스크립트 없이 하려면: `claude plugin uninstall ai-talk@ai-talk-local` → `claude plugin marketplace remove ai-talk-local` → `codex mcp remove ai-talk` → `pi mcp remove ai-talk` → 설치 폴더와 `~/.claude/channels/ai-talk` 삭제.
+
 ---
 
 ## English summary
@@ -86,3 +113,4 @@ Default home: `~/.ai-talk-to-assistant-mcp` (macOS/Linux) or `%LOCALAPPDATA%\ai-
 override with `AI_TALK_HOME`. The installer puts the bundle in `app/` and `cloudflared` in `bin/`
 (installed automatically when missing: official GitHub release asset, SHA-256 verified; override with `CLOUDFLARED_PATH`).
 Then follow `docs/setup/claude-code.md`, `docs/setup/codex-cli.md` or `docs/setup/pi-agent.md`.
+Uninstall: `app/uninstall.ps1` / `app/uninstall.sh` (`-DryRun` / `--dry-run` shows what would be removed).

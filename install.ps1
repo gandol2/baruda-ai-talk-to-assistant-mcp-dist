@@ -44,8 +44,29 @@ try {
   if (-not $src -or -not (Test-Path (Join-Path $src.FullName 'packages\core\src\channel.ts'))) {
     throw 'unexpected bundle layout (missing packages\core\src\channel.ts)'
   }
-  if (Test-Path $AppDir) { Remove-Item -Recurse -Force $AppDir }
-  Copy-Item -Recurse -Force $src.FullName $AppDir
+  # Never delete the old app folder first: an open agent session keeps its adapter folder in use, and the
+  # delete would stop half way. Move it aside as a whole; when that is refused, write over it instead.
+  $old = "$AppDir.old-" + [Guid]::NewGuid().ToString('N').Substring(0, 8)
+  $moved = $false
+  if (Test-Path $AppDir) {
+    try { [IO.Directory]::Move($AppDir, $old); $moved = $true } catch { }
+  }
+  if ((Test-Path $AppDir) -and -not $moved) {
+    Copy-Item -Recurse -Force -Path (Join-Path $src.FullName '*') -Destination $AppDir
+    Write-Host 'ai-talk: the installed files are in use by an open agent session, so they were updated in place.'
+    Write-Host 'ai-talk: restart your agent sessions to use the new version.'
+  } else {
+    try {
+      Copy-Item -Recurse -Force $src.FullName $AppDir
+    } catch {
+      if ($moved) {
+        if (Test-Path $AppDir) { Remove-Item -Recurse -Force $AppDir }
+        [IO.Directory]::Move($old, $AppDir)
+      }
+      throw
+    }
+    if ($moved) { Remove-Item -Recurse -Force $old -ErrorAction SilentlyContinue }
+  }
 
   # 2) cloudflared -> bin\cloudflared.exe
   $cfBin = Join-Path $BinDir 'cloudflared.exe'
