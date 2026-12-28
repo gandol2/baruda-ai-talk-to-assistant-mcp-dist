@@ -169,7 +169,7 @@ export type OpenChannelResult =
       /** true when the address was reused (channel was already open). */
       reusedAddress: boolean
     }
-  | { ok: false; stage: 'tunnel'; error: string; detail: string }
+  | { ok: false; stage: 'tunnel' | 'mode'; error: string; detail: string }
 
 export interface ChannelStatus {
   open: boolean
@@ -462,6 +462,19 @@ export class Channel {
       }
     }
 
+    // Never turn an open channel from "this PC only" into an internet address (or back) as a side effect:
+    // a stray call without `local` would expose it and drop the connected assistant.
+    if (this.open && !switched && !!this.address && LOCAL_ADDRESS_RE.test(this.address) !== local) {
+      return {
+        ok: false,
+        stage: 'mode',
+        error: local
+          ? 'The channel is already open in internet mode and was left as it is. To use local mode, close it first (channel_off), then open it again.'
+          : 'The channel is already open in local mode (this PC only) and was left as it is. To make it reachable from the internet, the user must close it first (channel_off), then open it again.',
+        detail: '',
+      }
+    }
+
     // A dead tunnel leaves a dead address: open a new one instead of handing it out again.
     const reusedAddress =
       this.open &&
@@ -579,6 +592,9 @@ export class Channel {
     } catch (err) {
       const cause = signal.aborted ? signal.reason : err
       let detail = cause instanceof Error ? cause.message : String(cause)
+      if (/status(?: code)?:? "?429/i.test(detail)) {
+        detail = `Cloudflare is limiting new Quick Tunnels from this network (429, too many requests). Wait a few minutes, then try again.\n${detail}`
+      }
       if (signal.aborted && lastMessage) detail += ` (last step: ${lastMessage})`
       try {
         await this.tunnel?.stop()
@@ -590,7 +606,7 @@ export class Channel {
       return {
         ok: false,
         stage: 'tunnel',
-        error: 'Could not open the channel — the tunnel failed and is off. Try again, or use local mode to keep the channel on this PC only.',
+        error: 'The tunnel failed and is off. Try again, or use local mode to keep the channel on this PC only.',
         detail,
       }
     } finally {

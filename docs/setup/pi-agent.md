@@ -89,7 +89,7 @@ bun "$env:LOCALAPPDATA\ai-talk-to-assistant-mcp\app\packages\adapters\pi-agent\s
 | `--seconds N` | 연결 코드 유효 시간(15–600초, 기본 120) |
 | `--approval-seconds N` | 승인 요청에 답을 기다리는 시간(기본 300초) |
 | `--cwd <폴더>` | Pi 작업 폴더. `bun run --cwd <어댑터 폴더> bridge` 로 띄우면 반드시 지정 |
-| `-- <Pi 인자>` | 뒤의 인자는 `pi` 에 그대로 전달(예: `-- --no-session`, `-- --no-mcp`) |
+| `-- <Pi 인자>` | 뒤의 인자는 `pi` 에 그대로 전달(예: `--seconds 120 -- --no-session`). Bun 이 파일 이름 바로 뒤의 `--` 를 없애므로 `--` 앞에 브리지 옵션을 하나 이상 적는다 |
 
 - **끝내기**: Ctrl+C. 채널, 터널, Pi 프로세스 트리를 정리한다. 어시스턴트가 채널을 닫아도 브리지가 끝난다. 코드가 만료되면 끄고 다시 실행한다.
 - **승인 요청**: Pi 확장의 `select`/`confirm`/`input`/`editor` 대화상자는 브리지 터미널에 뜨고, 사용자가 직접 답한다(`editor` 는 한 줄만). 어시스턴트에게는 `approval_needed` 알림만 가며, 어시스턴트 메시지는 답이 될 수 없다. 터미널 입력이 없거나 시간이 지나면 취소로 응답하고 그 이유를 답장에 붙인다.
@@ -100,7 +100,7 @@ bun "$env:LOCALAPPDATA\ai-talk-to-assistant-mcp\app\packages\adapters\pi-agent\s
 
 방법 A 로 `mcp.json` 에 `ai-talk` 를 등록했다면 브리지가 띄운 Pi 도 그 서버를 띄운다. 브리지는 `--exclude-tools mcp__ai_talk__*` 로 **도구만 숨긴다**(서버 프로세스는 뜨고, 브리지를 끝내면 함께 끝난다). Pi 1.12.0 에는 서버 하나만 끄는 실행 옵션을 찾지 못했다. 프로세스까지 막으려면:
 
-- `-- --no-mcp`: 이번 실행의 **모든** MCP 서버를 끈다.
+- `--seconds 120 -- --no-mcp`: 이번 실행의 **모든** MCP 서버를 끈다.
 - 프로젝트의 `.pi/mcp.json` 에 `{"mcpServers":{"ai-talk":{"enabled":false}}}` (신뢰한 프로젝트에서만 읽힌다. 그 프로젝트의 일반 Pi 세션에서도 꺼진다).
 
 ### 실측 (2026-12-28, Windows 11, Pi 1.12.0, Bun 1.3.13, `--local`)

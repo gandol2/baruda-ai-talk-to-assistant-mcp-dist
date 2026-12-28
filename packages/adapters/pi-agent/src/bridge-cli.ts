@@ -48,7 +48,10 @@ export function parseBridgeArgs(argv: string[], cwd = process.cwd()): BridgeCliO
     else if (arg === '--seconds') out.seconds = number()
     else if (arg === '--approval-seconds') out.approvalSeconds = number()
     else if (arg === '--cwd') out.cwd = resolve(cwd, value())
-    else throw new Error(`unknown option: ${arg}`)
+    else {
+      // Bun drops a "--" that comes right after the script name, so it may never reach us.
+      throw new Error(`unknown option: ${arg}. To pass it to pi, put a bridge option before "--", for example: --seconds 120 -- ${arg}`)
+    }
   }
   // `bun run --cwd <adapter folder> bridge` moves into the adapter folder: the project must be named then.
   if (resolve(out.cwd) === resolve(dirname(fileURLToPath(import.meta.url)), '..')) {
