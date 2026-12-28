@@ -222,7 +222,7 @@ export class CodexAppServerBridge implements CodexBridge {
     try {
       // Verified handshake: initialize → initialized notification.
       await this.request('initialize', {
-        clientInfo: { name: 'ai-talk', version: '0.2.2' },
+        clientInfo: { name: 'ai-talk', version: '0.3.0' },
         capabilities: { experimentalApi: true },
       })
       this.notify('initialized', undefined)

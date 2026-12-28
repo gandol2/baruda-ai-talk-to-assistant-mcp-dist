@@ -1,22 +1,62 @@
 # Setup — Codex CLI
 
-> **상태**: 방법 A(MCP 폴링)는 Windows 11 + Codex CLI 0.147.0 의 `codex exec` 로 local 모드에서 확인했다.
-> 대화형 TUI 의 승인 창은 확인하지 못했다. 방법 B(app-server 브리지)는 같은 환경에서 local 모드 왕복·승인 거절·시간 초과·Ctrl+C 를 확인했다.
+> **상태**: Windows 11 + Codex CLI 0.180.0 의 평소 대화 화면에서 등록, 채널 열기 승인, 메시지 자동 수신, 답장을 local 모드로 확인했다.
+> macOS/Linux 와 Quick Tunnel 모드는 확인하지 못했다.
 
-## 방법 A — MCP 폴링 래퍼 (기본, `config.toml`)
+`<앱>` = `~/.ai-talk-to-assistant-mcp/app` (Windows `%LOCALAPPDATA%\ai-talk-to-assistant-mcp\app`)
 
-Codex CLI 의 stdio MCP 서버 설정에 ai-talk 를 추가한다. `<홈>` = `~/.ai-talk-to-assistant-mcp`(Windows `%LOCALAPPDATA%\ai-talk-to-assistant-mcp`),
-`<앱>` = `<홈>/app`.
+## 1. 등록 (한 번만)
 
-`~/.codex/config.toml` (`$CODEX_HOME/config.toml`) 끝에 붙인다. 이전 `[mcp_servers.ai-talk]` 항목이 있으면 지우고 바꾼다.
-경로의 `<you>` 는 실제 값으로 바꾼다. 스니펫은 `packages/adapters/codex-cli/src/config.ts` 의 `codexMcpConfigSnippet()` 이 만든다:
+```powershell
+# Windows
+bun "$env:LOCALAPPDATA\ai-talk-to-assistant-mcp\app\packages\adapters\codex-cli\src\setup.ts"
+```
+```bash
+# macOS / Linux
+bun ~/.ai-talk-to-assistant-mcp/app/packages/adapters/codex-cli/src/setup.ts
+```
+
+`~/.codex/config.toml` 에 ai-talk 항목만 넣거나 바꾸고, 이전 파일은 `config.toml.bak-ai-talk` 로 남긴다. Codex 가 새 파일을 읽지 못하면 되돌린다. 빼려면 `--remove`.
+
+## 2. 사용
+
+평소처럼 프로젝트 폴더에서 `codex` 를 켜고 입력한다:
+
+```
+비서 연결해 줘
+```
+
+1. 채널 열기 확인 창이 뜨면 **Allow** 를 고른다.
+2. 화면에 나온 상자 안의 글을 비서에게 붙여 넣는다.
+3. 어시스턴트가 메시지를 보내면 Codex 가 **스스로** 읽고 처리해 답을 보낸다. 끝낼 때는 `비서 연결 끊어 줘`.
+
+이 PC 에서만 시험하려면 `비서를 이 컴퓨터 안에서만 연결해 줘`.
+
+### 알아 둘 것
+
+- 메시지가 오면 `[ai-talk] 비서가 메시지를 보냈습니다…` 라는 알림이 입력된 것처럼 보이고 새 턴이 시작된다(`codex queue` 사용). 알림에는 원격 글이 들어가지 않고, 내용은 `next_message` 도구로 읽는다.
+- Codex 가 일하는 중이면 그 턴이 끝난 뒤 처리한다. Esc 로 턴을 중단한 직후에는 자동으로 시작하지 않을 수 있다. 그때는 `비서 메시지 확인해 줘` 라고 입력한다.
+- `codex queue` 가 없는 예전 버전에서는 자동 수신이 안 되며, 채널을 열 때 그렇게 안내한다. `codex update` 로 올린다.
+- 채널을 닫거나 새로 연결하면 읽지 않은 메시지는 버려진다.
+- Codex 화면을 닫으면 연결도 닫힌다. Codex 0.180 은 화면을 닫은 뒤에도 대화를 1분쯤 뒤에서 유지하므로, ai-talk 이 화면 프로세스를 확인해 먼저 닫는다. 오래된 대화를 이어 연(`codex resume`) 화면이 여러 개 떠 있으면 어느 화면인지 구분하지 못해, 그 화면들이 모두 닫히거나 Codex 가 대화를 내릴 때 닫힌다.
+- 파일 수정·명령 실행의 승인은 평소 Codex 설정을 그대로 따르고, 사용자가 이 화면에서 직접 한다. 미리 허용한 실행 규칙이나 MCP 도구는 원격 지시에서도 묻지 않고 실행된다.
+
+### 세션 이름·id
+
+- 프로젝트: Codex 의 작업 폴더 이름(`codex exec -C <폴더>` 포함). `AI_TALK_PROJECT` 로 바꿀 수 있다.
+- id: Codex 스레드 id 의 **마지막** 8자리(앞자리는 시각이라 비슷한 시각의 세션끼리 겹친다).
+- 이름: `$CODEX_HOME/session_index.jsonl` 의 스레드 이름. 없으면 프로젝트 이름이 보인다. Codex 내부 파일이라 버전에 따라 달라질 수 있다.
+
+## 3. 직접 등록할 때
+
+`setup.ts` 가 넣는 내용이다. `<you>` 는 실제 값으로 바꾼다.
 
 ```toml
 # ai-talk — remote assistant channel (append to ~/.codex/config.toml)
 [mcp_servers.ai-talk]
 command = "bun"
 args = ["--no-env-file", "--config=C:/Users/<you>/AppData/Local/ai-talk-to-assistant-mcp/app/packages/adapters/codex-cli/bunfig.toml", "C:/Users/<you>/AppData/Local/ai-talk-to-assistant-mcp/app/packages/adapters/codex-cli/src/launch.ts"]
-env_vars = ["AI_TALK_LOCAL", "AI_TALK_LANG", "AI_TALK_PORT", "AI_TALK_MAX_WAIT", "AI_TALK_HOME", "AI_TALK_PROJECT", "AI_TALK_SESSION_NAME", "AI_TALK_CLOUDFLARED_BINARY", "CLOUDFLARED_PATH", "CODEX_HOME"]
+env_vars = ["AI_TALK_LOCAL", "AI_TALK_LANG", "AI_TALK_PORT", "AI_TALK_MAX_WAIT", "AI_TALK_HOME", "AI_TALK_PROJECT", "AI_TALK_SESSION_NAME", "AI_TALK_CLOUDFLARED_BINARY", "CLOUDFLARED_PATH", "AI_TALK_CODEX_BINARY", "CODEX_HOME"]
 startup_timeout_sec = 30
 tool_timeout_sec = 180
 
@@ -33,46 +73,25 @@ approval_mode = "approve"
 approval_mode = "approve"
 ```
 
-- **`cwd` 키나 `bun run --cwd` 를 쓰지 않는다.** Codex 는 MCP 서버를 세션의 작업 폴더에서 띄우고, 그 폴더 이름이 프로젝트 이름이 된다.
-- `--no-env-file`, `--config=…/bunfig.toml`: 작업 폴더의 `.env`·`bunfig.toml`(preload 포함)이 ai-talk 안에서 읽히지 않게 한다.
-- `launch.ts` 는 첫 실행 때 의존성을 설치한다(출력은 stderr).
-- `env_vars`: Codex 는 정해진 몇 개의 환경 변수만 MCP 서버에 넘기므로, 여기 없으면 `AI_TALK_LOCAL=1` 같은 설정이 전달되지 않는다.
-- `tool_timeout_sec = 180`: `channel_on` 은 공개 주소가 응답할 때까지 기다릴 수 있다.
-
-### 도구 승인
-
-| 도구 | 설정 |
-|---|---|
-| `channel_status`, `next_message`, `reply`, `channel_off` | `approve` — 묻지 않고 실행 |
-| `channel_on` | `prompt` — 매번 사용자 확인(채널 열기는 사용자의 결정) |
+- `cwd` 키나 `bun run --cwd` 를 쓰지 않는다. 세션의 작업 폴더 이름이 프로젝트 이름이 된다.
+- `--no-env-file`, `--config=…/bunfig.toml`: 작업 폴더의 `.env`·`bunfig.toml` 이 ai-talk 안에서 읽히지 않게 한다.
+- `env_vars`: 여기 없는 환경 변수는 Codex 가 넘기지 않는다. `tool_timeout_sec`: 터널 주소가 응답할 때까지 기다린다.
+- `channel_on` 만 매번 묻고 나머지 ai-talk 도구는 묻지 않는다.
 
 `codex exec`(비대화형)는 확인 창을 띄울 수 없어 `channel_on` 이 `user cancelled MCP tool call` 로 끝난다.
 **사용자가 직접** 그 실행에 한해 허용하려면 명령줄에 붙인다(설정 파일에는 넣지 않는다):
 
 ```
-codex exec -c 'mcp_servers.ai-talk.tools.channel_on.approval_mode="approve"' "ai-talk 채널 열어 줘"
+codex exec -c 'mcp_servers.ai-talk.tools.channel_on.approval_mode="approve"' "비서 연결해 줘"
 ```
 
 - `codex exec` 는 실행이 끝나면 MCP 서버도 끝나므로 채널도 닫힌다. 계속 쓰려면 대화형 세션에서 연다.
 - Codex 를 승인 없음(`never`) + 전체 디스크 쓰기 권한으로 실행하면 Codex 가 `prompt` 설정도 자동 승인한다(0.147.0 소스 `codex-mcp/src/mcp/mod.rs`).
 - `approvals_reviewer = "auto_review"` 를 쓰면 확인을 사용자가 아니라 자동 검토자가 할 수 있다.
 
-사용 흐름(폴링 방식):
-1. Codex 세션에서 사용자가 "ai-talk 채널 열어 줘" 라고 요청하면 모델이 `channel_on` 도구를 호출하고, 사용자가 확인 창에서 허용한다.
-2. 나온 안내문(주소+4자리 코드)을 어시스턴트에게 붙여넣는다.
-3. 어시스턴트의 지시는 `next_message {wait_seconds}` 도구가 당겨(pull) 오고, 답은 `reply` 도구로 보낸다.
-   **푸시가 아니라서** 지시가 도착해도 Codex 가 스스로 깨어나지는 않는다(사용자가 "메시지 확인해 줘" 또는 도구 호출 흐름을 이어가야 함).
-4. 채널을 닫거나 새로 연결하면 읽지 않은 메시지는 버려진다.
+## 다른 방법 — 별도 브리지 화면
 
-### 세션 이름·id
-
-- 프로젝트: Codex 의 작업 폴더 이름(`codex exec -C <폴더>` 포함). `AI_TALK_PROJECT` 로 바꿀 수 있다.
-- id: Codex 스레드 id 의 **마지막** 8자리(앞자리는 시각이라 비슷한 시각의 세션끼리 겹친다).
-- 이름: `$CODEX_HOME/session_index.jsonl` 의 스레드 이름. 없으면 프로젝트 이름이 보인다. Codex 내부 파일이라 버전에 따라 달라질 수 있다.
-
-## 방법 B — app-server 푸시 브리지
-
-지시가 도착하면 **바로** Codex 턴이 시작되는 방식이다. 방법 A 와 달리 `config.toml` 을 고치지 않는다.
+평소 화면 대신 전용 화면을 쓰는 방식이다. `config.toml` 을 고치지 않는다. 보통은 위의 방법이면 충분하다.
 **사용자가 직접** 터미널(PowerShell, Windows Terminal 등)에서, Codex 가 일할 폴더에서 실행한다:
 
 ```

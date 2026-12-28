@@ -5,8 +5,6 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
-import { delimiter, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { Interface } from 'node:readline'
 import { Channel, ChannelHttpServer, QuickTunnel, detectLang } from '../../../core/src/index.ts'
@@ -14,6 +12,9 @@ import type { ChannelOptions, Tunnel } from '../../../core/src/index.ts'
 import { CodexAppServerBridge } from './bridge.ts'
 import type { CodexApprovalRequest } from './bridge.ts'
 import { CodexSession } from './session.ts'
+import { resolveCodexCommand } from './wake.ts'
+
+export { resolveCodexCommand }
 
 export const DEFAULT_APPROVAL_TIMEOUT_MS = 120_000
 
@@ -122,18 +123,6 @@ export function createTerminal(options: TerminalOptions): Terminal {
       rl?.close()
     },
   }
-}
-
-/** How to start `codex` without a shell. npm installs on Windows only provide codex.cmd. */
-export function resolveCodexCommand(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): { command: string; prefix: string[] } {
-  if (platform === 'win32') {
-    for (const dir of (env.PATH ?? env.Path ?? '').split(delimiter).filter(Boolean)) {
-      if (existsSync(join(dir, 'codex.exe'))) return { command: join(dir, 'codex.exe'), prefix: [] }
-      const script = join(dir, 'node_modules', '@openai', 'codex', 'bin', 'codex.js')
-      if (existsSync(join(dir, 'codex.cmd')) && existsSync(script)) return { command: 'node', prefix: [script] }
-    }
-  }
-  return { command: 'codex', prefix: [] }
 }
 
 /** Names of the enabled MCP servers that are (a copy of) ai-talk, from `codex mcp list --json`. */

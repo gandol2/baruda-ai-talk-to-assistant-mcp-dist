@@ -1,63 +1,55 @@
-# ai-talk-to-assistant-mcp
+# ai-talk — 내 채팅방에 비서 연결하기
 
-원격 AI 어시스턴트(피클·ChatGPT·Claude 등)가 내 컴퓨터의 CLI 코딩 에이전트 세션 — **Claude Code · Codex CLI · Pi Agent** — 에
-지시를 보내고 답을 받게 해 주는 채널입니다. Tailscale 계정이 필요 없고, **Cloudflare Quick Tunnel**을 쓰며
-`cloudflared`는 처음 쓸 때 자동으로 내려받습니다(SHA-256 검증).
+내 컴퓨터의 **Claude Code · Codex · Pi** 채팅방에 다른 AI 비서(피클, ChatGPT, Claude 등)를 연결합니다.
+연결하면 비서가 채팅방에 일을 시키고 결과를 받아 갑니다. 가입이나 유료 계정이 필요 없습니다.
 
 [English](README.md)
 
-```
-[어시스턴트] ──https://<무작위>.trycloudflare.com + 1회용 코드──▶ [ai-talk] ──▶ [Claude Code | Codex CLI | Pi Agent]
-```
+## 처음 한 번
 
-## 고정 설치 경로 (관리자 권한 불필요)
-
-| OS | 기본 경로 | `bin/` 안의 cloudflared |
-|---|---|---|
-| macOS / Linux | `~/.ai-talk-to-assistant-mcp/` | `bin/cloudflared` |
-| Windows | `%LOCALAPPDATA%\ai-talk-to-assistant-mcp\` | `bin\cloudflared.exe` |
-
-`AI_TALK_HOME` 환경 변수로 기준 폴더를 바꿀 수 있습니다. 설치하면 `app/`(실행 번들)와 `bin/cloudflared(.exe)`가 생깁니다.
-`cloudflared` 탐색 순서: `CLOUDFLARED_PATH` → `PATH` → `bin/` 캐시 → GitHub Releases 자동 다운로드(SHA-256 검증 후 `0755`).
-`bin/`에는 `AI_TALK_HOME` 기준 `<home>/bin`이 쓰입니다.
-
-## 한 번만 설치
-
-- **macOS / Linux**
-  ```sh
-  curl -fsSL https://raw.githubusercontent.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist/main/install.sh | bash
-  ```
-- **Windows (PowerShell)**
-  ```powershell
-  irm https://raw.githubusercontent.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist/main/install.ps1 | iex
-  ```
-
-공개 배포 저장소는 https://github.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist 이고, 여기에는 실행에 필요한 번들만
-`scripts/build-dist.ts` 허용목록으로 골라 올라갑니다(소스 저장소는 비공개). 오프라인/수동 설치, 확인 방법은 [INSTALL.md](INSTALL.md).
-
-## LLM에게 붙여넣는 설치·설정 프롬프트 (한 번에)
-
-터미널을 직접 열지 않아도 됩니다. 사용 중인 **Claude Code · Codex CLI · Pi Agent** 채팅창에 아래 문장을 그대로 붙여넣으세요. (권한 허용 창이 뜨면 확인만 눌러 주시면 됩니다.)
+Claude Code, Codex, Pi 채팅창에 아래 문장을 그대로 붙여 넣으세요.
 
 ```
-https://github.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist 의 INSTALL.md 를 먼저 읽고,
-현재 OS에 맞춰 ai-talk를 설치(이미 있으면 유지)해 줘.
-그다음 지금 이 세션의 에이전트(Claude Code / Codex CLI / Pi Agent)에 맞는
-docs/setup/<claude-code|codex-cli|pi-agent>.md 를 읽고 설정과 동작 확인까지 마쳐 줘.
-끝나면 내가 채널을 열 때 쓸 명령 한 줄만 알려 줘.
+비서 연결해 줘. 연결 기능(ai-talk)이 없으면 https://github.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist 의 INSTALL.md 를 읽고 먼저 설치해 줘.
 ```
 
-에이전트별 자세한 설정 문서: [Claude Code](docs/setup/claude-code.md) · [Codex CLI](docs/setup/codex-cli.md) · [Pi Agent](docs/setup/pi-agent.md)
+- 실행해도 되는지 물으면 내용을 보고 허용하세요. 직접 입력할 명령어는 AI 가 마지막에 알려 주는 한 가지뿐입니다.
 
-## 매번 쓰는 순서
+## 쓸 때마다
 
-1. 코딩 에이전트 세션에서 채널을 엽니다 — Claude Code는 `/ai-talk:on` (Codex/Pi는 설정 문서의 도구 호출 안내).
-   Claude Code 는 아래처럼 시작한 대화형 세션(`-p` 아님)에서만 메시지를 받습니다.
-   ```sh
-   claude --dangerously-load-development-channels plugin:ai-talk@ai-talk-local
-   ```
-2. 나온 안내문(주소 + 4자리 코드, 2분·1회용)을 어시스턴트에게 붙여넣습니다.
-3. 작업이 끝나면 `/ai-talk:off` 로 닫습니다(어시스턴트에게 연결 해제를 시켜도 됩니다).
+| 채팅창에 이렇게 말하세요 | 이렇게 됩니다 |
+|---|---|
+| **비서 연결해 줘** | 비서에게 보낼 글이 나옵니다. 복사해서 비서에게 붙여 넣으면 연결됩니다 |
+| **연결됐어?** | 지금 비서가 연결돼 있는지 알려 줍니다 |
+| **비서 연결 끊어 줘** | 연결을 끊습니다. 채팅방을 닫아도 끊깁니다 |
+
+- **여러 채팅방**에서 동시에 연결할 수 있습니다. 채팅방마다 따로 "비서 연결해 줘"라고 말하세요.
+- 채팅방이 여러 개면 **이름을 붙여 두세요.** 비서도 같은 이름을 봅니다. Claude Code 와 Codex 는 `/rename 원하는 이름`, Pi 는 `/name 원하는 이름`.
+- 파일 수정 같은 일의 허용은 비서가 아니라 **내가 이 컴퓨터의 채팅방에서** 합니다.
+
+## 안전
+
+- 내가 말하기 전에는 아무도 연결할 수 없습니다. 코드는 5분 동안 한 번만 쓸 수 있고, 3번 틀리면 못 쓰게 됩니다.
+- 비서는 허용 버튼을 대신 누르거나 연결을 스스로 열 수 없습니다.
+- 채팅방을 닫거나 창이 꺼지면 외부에서 들어오는 길도 함께 닫힙니다.
+- 이미 허용해 둔 작업은 비서가 시켜도 묻지 않고 실행됩니다. 비서를 연결할 때는 "모두 허용" 같은 설정을 끄는 것이 좋습니다.
+
+## 잘 안 될 때
+
+| 상황 | 할 일 |
+|---|---|
+| "지금은 연결 서비스가 붐벼서…" 라고 나옴 | 잠시 뒤에 다시 "비서 연결해 줘" |
+| 비서가 코드가 만료됐다고 함 | 다시 "비서 연결해 줘" 라고 하고 새로 나온 글을 보내기 |
+| 비서가 답이 없다고 함 | 채팅방에 "비서 메시지 확인해 줘" |
+| 지우고 싶음 | 채팅창에 "ai-talk 를 INSTALL.md 의 제거 방법대로 지워 줘" |
+
+---
+
+아래는 개발자용입니다. 설치 경로·환경 변수·수동 설치·제거는 [INSTALL.md](INSTALL.md).
+
+```
+[비서] ──https://<무작위>.trycloudflare.com + 1회용 코드──▶ [ai-talk] ──▶ [Claude Code | Codex CLI | Pi Agent]
+```
 
 ## Quick Tunnel 참고
 
@@ -71,9 +63,9 @@ docs/setup/<claude-code|codex-cli|pi-agent>.md 를 읽고 설정과 동작 확�
 | 문서 | 내용 |
 |---|---|
 | [INSTALL.md](INSTALL.md) | 설치·첫 실행·확인 방법(사람과 LLM 모두 읽을 수 있게) |
-| [docs/setup/claude-code.md](docs/setup/claude-code.md) | Claude Code 플러그인 설치와 사용 (`/ai-talk:on`) |
-| [docs/setup/codex-cli.md](docs/setup/codex-cli.md) | Codex CLI `config.toml` MCP 설정 / app-server 브리지 |
-| [docs/setup/pi-agent.md](docs/setup/pi-agent.md) | Pi Agent `mcp.json` 설정 / RPC 브리지 |
+| [docs/setup/claude-code.md](docs/setup/claude-code.md) | Claude Code 플러그인 설치와 사용 |
+| [docs/setup/codex-cli.md](docs/setup/codex-cli.md) | Codex CLI 등록과 사용 / app-server 브리지 |
+| [docs/setup/pi-agent.md](docs/setup/pi-agent.md) | Pi 확장 설치와 사용 / 다른 방법 |
 | [PROTOCOL.md](PROTOCOL.md) | 어시스턴트가 `/guide`에서 읽는 안내 문서 |
 | [docs/sources.md](docs/sources.md) | 플랫폼별로 확인한 문서(Context7·공식 문서·GitHub API)과 미확인 항목 |
 
@@ -82,9 +74,9 @@ docs/setup/<claude-code|codex-cli|pi-agent>.md 를 읽고 설정과 동작 확�
 | 경로 | 내용 |
 |---|---|
 | `packages/core` | 공통 코어: 채널 HTTP 프로토콜·페어링·속도제한(`channel.ts`), 로컬 서버(`http-server.ts`), Quick Tunnel 관리(`tunnel.ts`), cloudflared 자동 설치(`cloudflared.ts`) |
-| `packages/adapters/claude-code` | Claude Code 플러그인(stdio MCP + `claude/channel`, 훅, 스킬, 세션 힌트) |
-| `packages/adapters/codex-cli` | Codex CLI 어댑터(MCP 폴링 래퍼 + app-server 브리지) |
-| `packages/adapters/pi-agent` | Pi Agent 어댑터(MCP 래퍼 + `pi --mode rpc` 브리지) |
+| `packages/adapters/claude-code` | Claude Code 플러그인(stdio MCP + 훅, 스킬) |
+| `packages/adapters/codex-cli` | Codex CLI 어댑터(MCP + `codex queue` 알림, app-server 브리지) |
+| `packages/adapters/pi-agent` | Pi 확장, MCP 래퍼, `pi --mode rpc` 브리지 |
 | `scripts/build-dist.ts` | 허용목록 배포 번들 생성 + 비밀정보 스캐너(공개 dist 저장소용) |
 
 테스트(Node ≥ 22.18, 의존성 설치는 루트에서 `npm install`): `npm test`

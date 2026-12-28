@@ -7,6 +7,28 @@
           { "type": "command", "command": "bun \"${CLAUDE_PLUGIN_ROOT}/hooks/guard.ts\"" }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "mcp__plugin_ai-talk_ai-talk__(channel_on|next_message)",
+        "hooks": [
+          { "type": "command", "command": "bun \"${CLAUDE_PLUGIN_ROOT}/hooks/wait.ts\"", "asyncRewake": true, "timeout": 86400 }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "bun \"${CLAUDE_PLUGIN_ROOT}/hooks/wait.ts\"", "asyncRewake": true, "timeout": 86400 }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          { "type": "command", "command": "bun \"${CLAUDE_PLUGIN_ROOT}/hooks/approval.ts\"", "async": true }
+        ]
+      }
     ]
   }
 }

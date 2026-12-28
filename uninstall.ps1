@@ -1,6 +1,6 @@
 # ai-talk-to-assistant-mcp uninstaller (Windows PowerShell 5.1 / PowerShell 7)
 #   powershell -ExecutionPolicy Bypass -File uninstall.ps1 [-DryRun] [-Yes]
-# Removes: the Claude Code plugin + marketplace, the Codex / Pi "ai-talk" MCP registrations (through each
+# Removes: the Claude Code plugin + marketplace, the Pi extension, the Codex / Pi "ai-talk" MCP registrations (through each
 # CLI's own remove command; config files are never edited here), the install folder and the session hint files.
 # Exit codes: 0 done, 1 refused or something could not be removed, 2 not confirmed, 3 files are in use.
 param([switch]$DryRun, [switch]$Yes)
@@ -65,11 +65,13 @@ if ($configDir) {
 }
 $hints = @()
 foreach ($base in $hintBases) {
-  $dir = Join-Path $base.Path 'current-session'
+  foreach ($kind in @{ Name = 'mailbox'; Pattern = '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.json(\.\w+)*$' }, @{ Name = 'current-session'; Pattern = '^[0-9a-f]{16}\.json$' }) {
+  $dir = Join-Path $base.Path $kind.Name
   if (-not (Test-Path -LiteralPath $dir -PathType Container)) { continue }
   if ((Test-Link $base.Path) -or (Test-Link $dir)) { Say "skipping $dir (symbolic link or junction)"; continue }
-  $files = @(Get-ChildItem -LiteralPath $dir -Force | Where-Object { -not $_.PSIsContainer -and $_.Name -match '^[0-9a-f]{16}\.json$' } | ForEach-Object { $_.FullName })
+  $files = @(Get-ChildItem -LiteralPath $dir -Force | Where-Object { -not $_.PSIsContainer -and $_.Name -match $kind.Pattern } | ForEach-Object { $_.FullName })
   $hints += @{ Dir = $dir; Base = $base.Path; RemoveBase = $base.RemoveBase; Files = $files }
+  }
 }
 
 # ---- CLI registrations ----------------------------------------------------
@@ -77,7 +79,8 @@ $registrations = @(
   @{ Cli = 'claude'; Args = @('plugin', 'uninstall', 'ai-talk@ai-talk-local') },
   @{ Cli = 'claude'; Args = @('plugin', 'marketplace', 'remove', 'ai-talk-local') },
   @{ Cli = 'codex'; Args = @('mcp', 'remove', 'ai-talk') },
-  @{ Cli = 'pi'; Args = @('mcp', 'remove', 'ai-talk') }
+  @{ Cli = 'pi'; Args = @('mcp', 'remove', 'ai-talk') },
+  @{ Cli = 'pi'; Args = @('remove', (Join-Path (Join-Path (Join-Path $AppDir 'packages') 'adapters') 'pi-agent')) }
 )
 foreach ($r in $registrations) {
   $r.Found = [bool](Get-Command $r.Cli -CommandType Application, ExternalScript -ErrorAction SilentlyContinue)
@@ -187,7 +190,7 @@ foreach ($r in $registrations) {
   catch { $output = @($_.Exception.Message); $code = 1 }
   finally { $ErrorActionPreference = $previous }
   if ($code -eq 0) { Say "done: $line" }
-  elseif (($output -join ' ') -match 'not found|not installed|not configured|does not exist|no mcp server') { Say "was not registered: $line" }
+  elseif (($output -join ' ') -match 'not found|not installed|not configured|does not exist|no matching package|no (global |project )?mcp server') { Say "was not registered: $line" }
   else {
     Say "failed (exit $code): $line"
     $output | ForEach-Object { Write-Host "  $_" }

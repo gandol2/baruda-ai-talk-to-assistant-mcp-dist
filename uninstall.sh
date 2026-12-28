@@ -1,7 +1,7 @@
 #!/bin/sh
 # ai-talk-to-assistant-mcp uninstaller (macOS / Linux)
 #   sh uninstall.sh [--dry-run] [--yes]
-# Removes: the Claude Code plugin + marketplace, the Codex / Pi "ai-talk" MCP registrations (through each
+# Removes: the Claude Code plugin + marketplace, the Pi extension, the Codex / Pi "ai-talk" MCP registrations (through each
 # CLI's own remove command; config files are never edited here), the install folder and the session hint files.
 # Exit codes: 0 done, 1 refused or something could not be removed, 2 not confirmed, 3 files are in use.
 set -eu
@@ -75,6 +75,7 @@ main() {
   plan_cli claude plugin marketplace remove ai-talk-local
   plan_cli codex mcp remove ai-talk
   plan_cli pi mcp remove ai-talk
+  plan_cli pi remove "$app_dir/packages/adapters/pi-agent"
   if [ "$ours" = 1 ]; then
     line "delete $app_dir"
     for f in "$bin_dir"/cloudflared*; do
@@ -114,6 +115,7 @@ main() {
   run_cli claude plugin marketplace remove ai-talk-local
   run_cli codex mcp remove ai-talk
   run_cli pi mcp remove ai-talk
+  run_cli pi remove "$app_dir/packages/adapters/pi-agent"
 
   # ---- files ----
   stuck=0
@@ -153,7 +155,7 @@ run_cli() {
   command -v "$1" >/dev/null 2>&1 || return 0
   if output="$("$@" </dev/null 2>&1)"; then
     say "done: $*"
-  elif printf '%s' "$output" | grep -qiE 'not found|not installed|not configured|does not exist|no mcp server'; then
+  elif printf '%s' "$output" | grep -qiE 'not found|not installed|not configured|does not exist|no matching package|no (global |project )?mcp server'; then
     say "was not registered: $*"
   else
     say "failed: $*"
@@ -180,12 +182,24 @@ hint_name() {
 }
 
 hint_dir_ok() { [ -d "$1/current-session" ] && [ ! -L "$1" ] && [ ! -L "$1/current-session" ]; }
+mailbox_ok() { [ -d "$1/mailbox" ] && [ ! -L "$1" ] && [ ! -L "$1/mailbox" ]; }
+
+# Files written by mailbox.ts: <session uuid>.json, .json.seen, .json.ask, .json.wait
+remove_mailbox() {
+  mailbox_ok "$1" || return 0
+  for f in "$1"/mailbox/*-*-*-*-*.json "$1"/mailbox/*-*-*-*-*.json.*; do
+    if [ -f "$f" ]; then rm -f "$f" || stuck=1; fi
+  done
+  if is_empty_dir "$1/mailbox"; then rmdir "$1/mailbox" || stuck=1; fi
+}
 
 show_hints() {
   if hint_dir_ok "$1"; then line "delete $1/current-session  (session hint files)"; fi
+  if mailbox_ok "$1"; then line "delete $1/mailbox  (message notice files)"; fi
 }
 
 remove_hints() {
+  remove_mailbox "$1"
   hint_dir_ok "$1" || return 0
   for f in "$1"/current-session/*.json; do
     if [ -f "$f" ] && hint_name "$f"; then rm -f "$f" || stuck=1; fi

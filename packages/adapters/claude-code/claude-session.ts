@@ -113,13 +113,17 @@ export class ClaudeCodeSession implements SessionIdentity {
     } catch {
       return ''
     }
+    // 사용자가 붙인 이름이 먼저, 없으면 화면에 보이는 자동 제목(ai-title).
+    let auto = ''
     for (let i = lines.length - 1; i >= 0; i--) {
-      if (!lines[i].includes('"custom-title"')) continue
+      const isAuto = !auto && lines[i].includes('"ai-title"')
+      if (!isAuto && !lines[i].includes('"custom-title"')) continue
       try {
-        const row = JSON.parse(lines[i]) as { type?: string; customTitle?: unknown }
+        const row = JSON.parse(lines[i]) as { type?: string; customTitle?: unknown; aiTitle?: unknown }
         if (row.type === 'custom-title' && typeof row.customTitle === 'string') return row.customTitle.slice(0, 120)
+        if (isAuto && row.type === 'ai-title' && typeof row.aiTitle === 'string') auto = row.aiTitle.slice(0, 120)
       } catch {}
     }
-    return ''
+    return auto
   }
 }

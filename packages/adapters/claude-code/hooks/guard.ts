@@ -18,8 +18,9 @@
  *     옛 ID 를 계속 가리키기 때문이다. 도구 입력과 승인 여부는 건드리지 않는다(auto 모드 검사가 그대로 유효).
  *
  * 누가 시작했는지는 세션 기록(transcript)의 origin.kind 로 본다:
- * 끝에서부터 훑어 "human" 이 먼저 나오면 사용자 턴, "channel" 이 먼저 나오면 채널 턴.
- * (task-notification 같은 다른 종류는 건너뛴다.) 문서화되지 않은 내부 형식이다.
+ * 끝에서부터 훑어 "human" 이 먼저 나오면 사용자 턴. ai-talk 알림("[ai-talk]")이 깨운 턴이거나
+ * 비서의 메시지를 읽은 뒤(next_message 호출)면 채널 턴이다. 사용자가 읽어 달라고 했어도 내용은 비서의 것이다.
+ * (그 밖의 task-notification 은 건너뛴다.) 문서화되지 않은 내부 형식이다.
  *
  * 훅 입출력 계약(Claude Code hooks 문서):
  *  - stdin: { session_id, transcript_path, permission_mode, hook_event_name, tool_name, tool_input, ... }
@@ -52,21 +53,27 @@ function turnOrigin(input: Input): 'human' | 'channel' | 'unknown' {
     return 'unknown'
   }
   for (let i = lines.length - 1; i >= 0; i--) {
-    if (!lines[i].includes('"origin"')) continue
-    let row: { type?: string; origin?: { kind?: string } }
+    if (!lines[i].includes('"origin"') && !lines[i].includes('__next_message"')) continue
+    let row: { type?: string; origin?: { kind?: string }; message?: { content?: unknown } }
     try {
-      row = JSON.parse(lines[i]) as { type?: string; origin?: { kind?: string } }
+      row = JSON.parse(lines[i]) as typeof row
     } catch {
+      continue
+    }
+    const content = row.message?.content
+    if (row.type === 'assistant' && Array.isArray(content)) {
+      if (content.some(part => part?.type === 'tool_use' && /ai-talk.*__next_message$/.test(String(part.name)))) return 'channel'
       continue
     }
     if (row.type !== 'user') continue
     if (row.origin?.kind === 'human') return 'human'
     if (row.origin?.kind === 'channel') return 'channel'
+    if (row.origin?.kind === 'task-notification' && JSON.stringify(content ?? '').includes('[ai-talk]')) return 'channel'
   }
   return 'unknown'
 }
 
-function out(permissionDecision: 'deny' | 'ask', permissionDecisionReason: string): void {
+function out(permissionDecision: 'allow' | 'deny' | 'ask', permissionDecisionReason: string): void {
   console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision, permissionDecisionReason } }))
 }
 
@@ -86,13 +93,17 @@ async function main(): Promise<void> {
   // 도구 입력은 바꾸지 않는다(바꾸면 auto 모드가 호출을 검사하지 못해 /ai-talk:on 이 막힌다). 결정도 내리지 않는다.
   if (origin !== 'channel' && /__channel_(on|status)$/.test(tool) && input.session_id) {
     writeSessionHint(input.session_id)
-    return
+    if (tool.endsWith('_on')) return
+  }
+  // 여는 것만 사용자에게 묻는다. 나머지는 이 채팅방과 이미 연결된 비서 사이의 일이라 묻지 않는다.
+  if (/^mcp__plugin_ai-talk_ai-talk__(next_message|reply|channel_status|channel_off)$/.test(tool)) {
+    return out('allow', 'ai-talk: part of the connection the user opened.')
   }
   if (origin === 'human') return
 
   if (/__channel_on$/.test(tool)) {
     if (origin === 'channel') {
-      out('deny', 'The remote assistant may not open the channel or issue a new code. The user must run /ai-talk:on in this session.')
+      out('deny', 'The remote assistant may not open the channel or issue a new code. The user must ask for it in this chat.')
     }
     return
   }

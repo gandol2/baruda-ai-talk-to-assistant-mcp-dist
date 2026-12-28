@@ -1,64 +1,51 @@
-# ai-talk-to-assistant-mcp
+# ai-talk — connect an assistant to your chat
 
-Let a remote AI assistant (Pickle, ChatGPT, Claude, …) send instructions into a local CLI coding
-agent session — **Claude Code**, **Codex CLI** or **Pi Agent** — and read its answers.
-No Tailscale account: the channel uses **Cloudflare Quick Tunnel** (`cloudflared` is downloaded
-automatically on first use, SHA-256 verified).
+Connects another AI assistant (Pickle, ChatGPT, Claude, …) to a **Claude Code**, **Codex** or **Pi** chat on your
+computer. The assistant hands work to that chat and reads the answers. No sign-up and no paid account needed.
 
-한국어 안내: **[README.ko.md](README.ko.md)**
+[한국어](README.ko.md)
 
-```
-[assistant] ──https://<random>.trycloudflare.com + one-time code──▶ [ai-talk] ──▶ [Claude Code | Codex CLI | Pi Agent]
-```
+## Once
 
-## Install (one time)
-
-Default home, no admin rights: `~/.ai-talk-to-assistant-mcp/` (macOS/Linux) ·
-`%LOCALAPPDATA%\ai-talk-to-assistant-mcp\` (Windows). Override with `AI_TALK_HOME`.
-This creates `app/` (the bundle) and `bin/cloudflared(.exe)`.
-
-- **macOS / Linux**
-  ```sh
-  curl -fsSL https://raw.githubusercontent.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist/main/install.sh | bash
-  ```
-- **Windows (PowerShell)**
-  ```powershell
-  irm https://raw.githubusercontent.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist/main/install.ps1 | iex
-  ```
-
-Claude Code plugin from the marketplace (2.1.275 or later, one step; type it inside Claude Code):
+Paste this into your Claude Code, Codex or Pi chat:
 
 ```
-/plugin install ai-talk --marketplace gandol2/baruda-ai-talk-to-assistant-mcp-dist
+Connect my assistant. If the connection feature (ai-talk) is missing, read INSTALL.md at https://github.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist and install it first.
 ```
 
-That marketplace is registered as `ai-talk-local`, so the start command under "Daily use" is the same.
+- When you are asked whether something may run, read it and allow it. The only thing you type yourself is the one step the AI tells you at the end.
 
-Manual install and details: [INSTALL.md](INSTALL.md). Public distribution repo:
-https://github.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist (source repo is private; the dist repo holds the runnable bundle only).
+## Every time
 
-## Setup prompt for your LLM (paste once — no manual terminal needed)
+| Say this in the chat | What happens |
+|---|---|
+| **Connect my assistant** | You get a text to copy. Paste it to your assistant and it connects |
+| **Is it connected?** | Tells you whether an assistant is connected |
+| **Disconnect my assistant** | Ends the connection. Closing the chat ends it too |
 
-Paste this directly into your **Claude Code**, **Codex CLI**, or **Pi Agent** session and approve the commands it asks to run:
+- You can connect **several chats** at the same time; say it in each chat.
+- With several chats, **give them names**; your assistant sees the same name. Claude Code and Codex: `/rename your-name`, Pi: `/name your-name`.
+- Permission for things like changing files is given by **you, in the chat on this computer**, never by the assistant.
 
-```
-Read INSTALL.md from https://github.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist first,
-and install ai-talk for my OS (skip install if already present).
-Then read the matching guide in docs/setup/<claude-code|codex-cli|pi-agent>.md for this agent,
-complete the setup and basic check, and give me just the one command to open the channel.
-```
+## Safety
 
-## Daily use
+- Nobody can connect before you ask for it. The code works once, for 5 minutes, and is void after 3 wrong tries.
+- The assistant cannot press "allow" for you and cannot open a connection itself.
+- When the chat closes or its window is shut, the way in from outside closes too.
+- Things you already allowed run without asking, also when the assistant requests them. Turn "allow everything" modes off while an assistant is connected.
 
-1. In the coding agent session, open the channel (Claude Code: `/ai-talk:on`). Claude Code only receives messages
-   in an interactive session (not `-p`) started like this:
-   ```sh
-   claude --dangerously-load-development-channels plugin:ai-talk@ai-talk-local
-   ```
-2. Paste the invite (address + 4-digit code, 2 minutes, single use) to your assistant.
-3. Work; the assistant talks to the session. Close with `/ai-talk:off` (or ask the assistant to disconnect).
+## When something goes wrong
 
-Per-agent guides: [Claude Code](docs/setup/claude-code.md) · [Codex CLI](docs/setup/codex-cli.md) · [Pi Agent](docs/setup/pi-agent.md)
+| What you see | What to do |
+|---|---|
+| "The connection service is busy…" | Say "connect my assistant" again a little later |
+| The assistant says the code expired | Say "connect my assistant" again and send the new text |
+| The assistant gets no answer | Type "check my assistant's messages" in the chat |
+| You want to remove it | Say "remove ai-talk as described in its INSTALL.md" |
+
+---
+
+The rest is for developers. Paths, environment variables, manual install and removal: [INSTALL.md](INSTALL.md).
 
 ## Quick Tunnel notes
 

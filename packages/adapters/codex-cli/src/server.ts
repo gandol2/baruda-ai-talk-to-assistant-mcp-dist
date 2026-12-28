@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * ai-talk — Codex CLI adapter entry (stdio MCP server, pull mode).
+ * ai-talk — Codex CLI adapter entry (stdio MCP server; wakes the session through `codex queue`).
  * Wire it into ~/.codex/config.toml with the snippet from src/config.ts (codexMcpConfigSnippet).
  *
  * Starts the core Channel (local 127.0.0.1 HTTP + Cloudflare Quick Tunnel via cloudflared,
@@ -13,6 +13,8 @@ import { Channel, ChannelHttpServer, MessageInbox, QuickTunnel, detectLang } fro
 import { CodexSession } from './session.ts'
 import { channelInboxSink, createChannelMcpServer } from './mcp-server.ts'
 import type { ChannelInboundMessage } from './mcp-server.ts'
+import { ScreenWatch } from './screen.ts'
+import { CodexWaker, WAKE_NOTICE, codexRunner } from './wake.ts'
 
 const log = (line: string): void => {
   process.stderr.write(`ai-talk codex: ${line}\n`)
@@ -21,6 +23,14 @@ const log = (line: string): void => {
 const env = process.env
 const session = new CodexSession({ env })
 const inbox = new MessageInbox<ChannelInboundMessage>()
+const lang = detectLang(env.AI_TALK_LANG)
+const waker = new CodexWaker({ run: codexRunner(env), notice: WAKE_NOTICE[lang], unread: () => inbox.size(), log })
+const screen = new ScreenWatch({
+  onGone: () => {
+    log('the Codex screen was closed; closing the channel')
+    void channel.closeChannel('session_ended')
+  },
+})
 const tunnel = new QuickTunnel({
   binary: env.AI_TALK_CLOUDFLARED_BINARY || undefined,
   onLog: line => log(`cloudflared: ${line}`),
@@ -28,11 +38,18 @@ const tunnel = new QuickTunnel({
 const requestedPort = Number(env.AI_TALK_PORT ?? 0) || 0
 const channel = new Channel({
   session,
-  sink: channelInboxSink(inbox, log),
+  sink: channelInboxSink(inbox, log, () => void waker.wake()),
   tunnel,
   port: requestedPort,
   maxWaitSeconds: Number(env.AI_TALK_MAX_WAIT ?? 25),
-  lang: detectLang(env.AI_TALK_LANG),
+  lang,
+  silentNotice: {
+    afterMs: 90_000,
+    text:
+      lang === 'ko'
+        ? '세션에서 아직 반응이 없습니다. 작업 중일 수도 있습니다. 계속 반응이 없으면 사용자에게 Codex 화면에서 "비서 메시지 확인해 줘"라고 입력해 달라고 하세요.'
+        : 'The session has not reacted yet. It may still be working. If it stays silent, ask the user to type "check my assistant\'s messages" in the Codex screen.',
+  },
   log,
 })
 const httpServer = new ChannelHttpServer(channel, { host: '127.0.0.1', port: requestedPort })
@@ -41,9 +58,14 @@ const { server } = createChannelMcpServer({
   inbox,
   log,
   agentLabel: 'Codex CLI',
+  waker,
+  onOpened: () => {
+    if (session.threadId && !env.AI_TALK_SESSION_ID) void screen.start(session.threadId).then(n => log(`watching ${n} Codex screen(s)`))
+  },
   onThread: threadId => {
     // An explicit AI_TALK_SESSION_ID wins.
     if (!env.AI_TALK_SESSION_ID) session.adoptThread(threadId)
+    waker.setThread(threadId)
   },
 })
 

@@ -46,7 +46,8 @@ export const DEFAULT_FAILED_LIMIT = 10
 export const DEFAULT_MAX_CODE_TRIES = 3
 export const DEFAULT_MIN_CODE_SECONDS = 15
 export const DEFAULT_MAX_CODE_SECONDS = 600
-export const DEFAULT_CODE_SECONDS = 120
+/** Long enough for someone who has to find the assistant window and paste. */
+export const DEFAULT_CODE_SECONDS = 300
 export const DEFAULT_CLOSE_GRACE_MS = 400
 
 const ROUTES = new Set(['guide', 'pair', 'message', 'events', 'session', 'close'])
@@ -101,6 +102,19 @@ const AGENT_TITLES: Record<string, string> = {
 
 export function agentTitle(agent: string): string {
   return AGENT_TITLES[agent] ?? agent
+}
+
+/** How the user renames the current chat in each agent, in plain words. */
+export function renameHint(agent: string, lang: 'ko' | 'en'): string {
+  const command = agent === 'pi-agent' ? '/name' : '/rename'
+  return lang === 'ko'
+    ? `채팅방 이름을 바꾸려면 이 채팅창에 입력하세요: ${command} 원하는 이름`
+    : `To rename this chat, type here: ${command} your-name`
+}
+
+/** One short line without characters that could break the copy block. */
+function plainLabel(name: string): string {
+  return name.replace(/[\p{C}\p{Zl}\p{Zp}`]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60)
 }
 
 export interface ChannelOptions {
@@ -164,6 +178,8 @@ export type OpenChannelResult =
       seconds: number
       local: boolean
       invite: string
+      /** One plain sentence: how to rename this chat. */
+      renameHint: string
       /** true when an assistant was already connected (the new code will cut it). */
       warning: boolean
       /** true when the address was reused (channel was already open). */
@@ -348,9 +364,10 @@ export class Channel {
 
   private invite(addr: string, code: string, seconds: number): string {
     const title = agentTitle(this.session.agent)
+    const label = plainLabel(this.sessionLabel()) || this.session.id()
     return this.lang === 'ko'
-      ? `내 ${title} 세션에 연결해 줘. 먼저 읽기: ${addr}/guide\n연결 코드: ${code} (${seconds}초, 1회용)`
-      : `Connect to my ${title} session. Read first: ${addr}/guide\nCode: ${code} (${seconds} s, one-time)`
+      ? `내 ${title} 세션에 연결해 줘. 먼저 읽기: ${addr}/guide\n연결 코드: ${code} (${seconds}초, 1회용)\n채팅방 이름: ${label}`
+      : `Connect to my ${title} session. Read first: ${addr}/guide\nCode: ${code} (${seconds} s, one-time)\nChat name: ${label}`
   }
 
   protocolDoc(): string {
@@ -513,6 +530,7 @@ export class Channel {
       seconds,
       local,
       invite: this.invite(this.address, code, seconds),
+      renameHint: renameHint(this.session.agent, this.lang),
       warning: !!this.key,
       reusedAddress,
     }

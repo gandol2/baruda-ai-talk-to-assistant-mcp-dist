@@ -13,7 +13,7 @@ import { startBridgeApp } from './bridge-app.ts'
 
 const USAGE = `ai-talk Codex bridge
   --local                 no tunnel, this PC only
-  --seconds <n>           connection code lifetime (15-600, default 120)
+  --seconds <n>           connection code lifetime (15-600, default 300)
   --cwd <dir>             folder Codex works in (default: current folder)
   --sandbox <mode>        read-only | workspace-write (default)
   --approval <policy>     on-request (default) | untrusted

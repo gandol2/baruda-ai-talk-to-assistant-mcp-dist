@@ -1,7 +1,31 @@
 # INSTALL — ai-talk-to-assistant-mcp
 
-설치·첫 실행 안내입니다. 사람이 읽어도 되고, **LLM 에이전트가 이 문서를 읽고 그대로 실행해도 되게** 적었습니다.
-(English summary at the bottom.)
+## AI 에이전트에게: 이 순서대로만 하세요
+
+사용자는 개발자가 아닙니다. 명령을 직접 입력하게 하지 말고, 기술 용어 없이 짧게 말하세요.
+
+1. **이미 설치돼 있으면**(ai-talk 도구 `channel_on` 이나 `ai_talk_open` 이 지금 있으면) 설치하지 말고 그 도구로 바로 연결하고 끝냅니다.
+2. 없으면 지금 이 채팅의 에이전트에 맞는 이름(`claude` · `codex` · `pi`)으로 **아래 명령 하나**를 실행합니다. 설치, 업데이트, 등록이 모두 끝납니다. 관리자 권한은 필요 없습니다.
+
+   Windows (PowerShell):
+   ```powershell
+   $env:AI_TALK_AGENT='claude'; irm https://raw.githubusercontent.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist/main/install.ps1 | iex
+   ```
+   macOS / Linux:
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist/main/install.sh | AI_TALK_AGENT=claude bash
+   ```
+   Git Bash 처럼 bash 에서 Windows 명령을 실행할 때:
+   ```sh
+   AI_TALK_AGENT=claude powershell -NoProfile -ExecutionPolicy Bypass -Command 'irm https://raw.githubusercontent.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist/main/install.ps1 | iex'
+   ```
+3. 출력의 `TELL THE USER` 아래 문장을 사용자의 언어로 그대로 전하고 끝냅니다. 다른 설명은 붙이지 않습니다.
+
+실패하면 출력에 나온 이유를 쉬운 말로 한 문장으로 전합니다. 다른 방법으로 우회하지 않습니다.
+
+---
+
+아래는 자세한 설명입니다(개발자용). English summary at the bottom.
 
 ## 0. 무엇이 설치되나
 
@@ -46,23 +70,29 @@ powershell -ExecutionPolicy Bypass -File $env:TEMP\ai-talk-dist\install.ps1
 ```sh
 bun --version                         # 없으면: https://bun.sh  (macOS/Linux: curl -fsSL https://bun.com/install | bash)
 "${AI_TALK_HOME:-$HOME/.ai-talk-to-assistant-mcp}/bin/cloudflared" --version
-claude --version                      # Claude Code 를 쓸 때 (2.1.234 이상)
+claude --version                      # Claude Code 를 쓸 때 (2.1.358 에서 확인)
 codex --version                       # Codex CLI 를 쓸 때
 pi --version                          # Pi Agent 를 쓸 때
 ```
 
-## 3. 에이전트별 설정
+## 3. 에이전트별 등록
 
-| 에이전트 | 문서 | 한 줄 요약 |
+`AI_TALK_AGENT` 를 주면 설치 스크립트가 마지막에 아래 명령을 실행한다. 없는 Bun 도 공식 설치 스크립트로 설치한다. 나중에 다른 에이전트를 추가할 때도 이 명령이면 된다.
+
+```sh
+bun <홈>/app/packages/adapters/register.ts <claude|codex|pi>
+```
+
+| 에이전트 | 문서 | 하는 일 |
 |---|---|---|
-| Claude Code | [docs/setup/claude-code.md](docs/setup/claude-code.md) | `claude plugin marketplace add <홈>/app` → `claude plugin install ai-talk@ai-talk-local` → 개발 채널 플래그로 시작 → `/ai-talk:on` |
-| Codex CLI | [docs/setup/codex-cli.md](docs/setup/codex-cli.md) | `~/.codex/config.toml` 에 `[mcp_servers.ai-talk]` 추가. 도구 승인 설정과 `tool_timeout_sec` 포함 |
-| Pi Agent | [docs/setup/pi-agent.md](docs/setup/pi-agent.md) | `~/.pi/agent/mcp.json` 에 `ai-talk` 항목 추가 또는 `pi mcp add` 후 `"timeout": 180` 추가 |
+| Claude Code | [docs/setup/claude-code.md](docs/setup/claude-code.md) | 플러그인 `ai-talk@ai-talk-local` 설치 |
+| Codex CLI | [docs/setup/codex-cli.md](docs/setup/codex-cli.md) | `~/.codex/config.toml` 에 `[mcp_servers.ai-talk]` 등록(이전 파일은 백업) |
+| Pi Agent | [docs/setup/pi-agent.md](docs/setup/pi-agent.md) | Pi 확장 설치, 예전 `ai-talk` MCP 등록 제거 |
 
 ## 4. 동작 확인
 
 - 채널을 열면 주소가 `https://<무작위>.trycloudflare.com/<세션ID8자리>-<16자리>/guide` 로 나온다.
-- 어시스턴트가 그 주소의 `/guide` 를 읽고 `POST .../pair {code, guide_key}` 로 연결한다(코드 2분·1회용·3번 틀리면 폐기).
+- 어시스턴트가 그 주소의 `/guide` 를 읽고 `POST .../pair {code, guide_key}` 로 연결한다(코드 5분·1회용·3번 틀리면 폐기).
 - 문제가 생기면 에이전트의 stderr 로그에 `ai-talk channel:` 줄이 남는다.
 
 - 인터넷 주소는 밖에서 응답하는 것을 확인한 뒤에 나온다(보통 10–30초, 최대 120초).
@@ -83,7 +113,7 @@ pi --version                          # Pi Agent 를 쓸 때
 
 ## 6. 제거
 
-먼저 채널을 닫고(`/ai-talk:off`) ai-talk 을 쓰는 에이전트 세션을 모두 끝낸다.
+먼저 "비서 연결 끊어 줘"로 연결을 끊고 ai-talk 을 쓰는 에이전트 세션을 모두 끝낸다.
 
 **Windows** (PowerShell 5.1 · 7):
 ```powershell
@@ -97,9 +127,9 @@ sh ~/.ai-talk-to-assistant-mcp/app/uninstall.sh            # --yes: 확인 생�
 ```
 
 지우는 것:
-1. Claude Code 플러그인과 마켓플레이스, Codex·Pi 의 `ai-talk` MCP 등록 — 각 CLI 의 제거 명령을 쓴다. CLI 가 없으면 건너뛰고 알린다. 설정 파일은 직접 고치지 않는다.
+1. Claude Code 플러그인과 마켓플레이스, Pi 확장, Codex·Pi 의 `ai-talk` MCP 등록 — 각 CLI 의 제거 명령을 쓴다. CLI 가 없으면 건너뛰고 알린다. 설정 파일은 직접 고치지 않는다.
 2. 설치 폴더 — 설치 표식(`app/packages/core/src/channel.ts` 와 `app/MANIFEST.txt`)이 있을 때만. 설치가 만들지 않은 파일이 있으면 `app/` 과 `bin/cloudflared*` 만 지우고 나머지는 남긴다. 홈·드라이브 루트·심볼릭 링크/정션은 거부한다.
-3. 세션 힌트 폴더(`CLAUDE_PLUGIN_DATA` 또는 `~/.claude/channels/ai-talk`, `~/.claude/plugins/data/ai-talk-ai-talk-local` 의 `current-session`).
+3. 세션 힌트 폴더(`CLAUDE_PLUGIN_DATA` 또는 `~/.claude/channels/ai-talk`, `~/.claude/plugins/data/ai-talk-ai-talk-local` 의 `current-session`, `mailbox`).
 
 - 입력을 받을 수 없는 환경에서는 `-Yes`/`--yes` 없이 아무것도 지우지 않는다.
 - 실행 중인 채널 서버나 `cloudflared` 가 파일을 잡고 있으면 무엇이 막는지 알리고 끝난다(다른 프로세스를 끝내지 않는다). 닫은 뒤 다시 실행한다.
@@ -115,5 +145,6 @@ sh ~/.ai-talk-to-assistant-mcp/app/uninstall.sh            # --yes: 확인 생�
 Default home: `~/.ai-talk-to-assistant-mcp` (macOS/Linux) or `%LOCALAPPDATA%\ai-talk-to-assistant-mcp` (Windows),
 override with `AI_TALK_HOME`. The installer puts the bundle in `app/` and `cloudflared` in `bin/`
 (installed automatically when missing: official GitHub release asset, SHA-256 verified; override with `CLOUDFLARED_PATH`).
-Then follow `docs/setup/claude-code.md`, `docs/setup/codex-cli.md` or `docs/setup/pi-agent.md`.
+With `AI_TALK_AGENT=claude|codex|pi` the installer also installs Bun when missing and registers ai-talk in that agent;
+then tell the user the sentence printed under `TELL THE USER`. Details: `docs/setup/`.
 Uninstall: `app/uninstall.ps1` / `app/uninstall.sh` (`-DryRun` / `--dry-run` shows what would be removed).

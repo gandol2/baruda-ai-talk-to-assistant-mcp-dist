@@ -102,6 +102,19 @@ try {
   }
 
   # 3) dependencies (best effort when bun exists)
+  # With AI_TALK_AGENT the caller wants a finished setup, so a missing Bun is installed too (official installer, no admin rights).
+  if ($env:AI_TALK_AGENT -and -not (Get-Command bun -ErrorAction SilentlyContinue)) {
+    $bunBin = Join-Path $(if ($env:BUN_INSTALL) { $env:BUN_INSTALL } else { Join-Path $env:USERPROFILE '.bun' }) 'bin'
+    if (-not (Test-Path (Join-Path $bunBin 'bun.exe'))) {
+      Write-Host 'ai-talk: installing Bun (https://bun.sh)'
+      $shell = (Get-Process -Id $PID).Path
+      & $shell -NoProfile -ExecutionPolicy Bypass -Command 'irm https://bun.sh/install.ps1 | iex'
+    }
+    $env:PATH = "$bunBin;$env:PATH"
+    $env:AI_TALK_NEW_WINDOW = '1'
+    if (-not (Get-Command bun -ErrorAction SilentlyContinue)) { throw 'Bun could not be installed. Install it from https://bun.sh and run this again.' }
+  }
+
   if (Get-Command bun -ErrorAction SilentlyContinue) {
     Push-Location $AppDir
     $previousPreference = $ErrorActionPreference
@@ -131,7 +144,12 @@ try {
   Write-Host "  home : $HomeDir"
   Write-Host "  app  : $AppDir"
   Write-Host "  bin  : $cfBin"
-  Write-Host "Next: read $AppDir\INSTALL.md and $AppDir\docs\setup\<agent>.md (claude-code | codex-cli | pi-agent)."
+  if ($env:AI_TALK_AGENT) {
+    & bun (Join-Path $AppDir 'packages\adapters\register.ts') $env:AI_TALK_AGENT
+    if ($LASTEXITCODE -ne 0) { throw "ai-talk is installed, but could not be added to $($env:AI_TALK_AGENT)" }
+  } else {
+    Write-Host "Next: read $AppDir\INSTALL.md and $AppDir\docs\setup\<agent>.md (claude-code | codex-cli | pi-agent)."
+  }
 } finally {
   Remove-Item -Recurse -Force $Tmp -ErrorAction SilentlyContinue
 }

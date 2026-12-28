@@ -1,112 +1,79 @@
-# Setup — Pi Agent
+# Pi 에 내 비서 연결하기
 
-> **상태**: 방법 A(MCP 래퍼)와 방법 B(RPC 브리지)를 Windows 11 · **Pi 1.12.0** · Bun 1.3.13 에서 local 모드로 실측했습니다(2026-12-28).
-> 확인하지 못한 것은 각 방법의 설명과 맨 아래에 적었습니다.
->
-> **주의**: Pi 는 권한 확장이 없으면 셸 명령과 파일 수정을 **묻지 않고** 실행합니다. 연결된 어시스턴트의 지시도 마찬가지입니다.
-> 믿을 수 있는 어시스턴트만 연결하고, 승인을 받고 싶으면 권한 확장을 먼저 설치하세요.
+쓰던 Pi 대화 화면에서 그대로 비서를 연결합니다. 비서가 보낸 일은 그 화면에서 처리되고, 답은 자동으로 비서에게 갑니다.
 
-`<홈>` = `~/.ai-talk-to-assistant-mcp`(Windows `%LOCALAPPDATA%\ai-talk-to-assistant-mcp`), `<앱>` = `<홈>/app`.
+## 1. 설치 (한 번만)
 
-## 방법 A — MCP 래퍼 (`mcp.json`)
+Pi 채팅창에 [README 의 한 문장](../../README.ko.md)을 붙여 넣으면 Pi 가 설치합니다. 끝나면 `/reload` 를 입력합니다.
+직접 하려면 `bun <앱>/packages/adapters/register.ts pi` 또는 `pi install <앱>/packages/adapters/pi-agent`
+(`<앱>` = `~/.ai-talk-to-assistant-mcp/app`, Windows `%LOCALAPPDATA%\ai-talk-to-assistant-mcp\app`).
 
-Pi 내장 MCP 지원은 `mcp.json` 의 `mcpServers` 모양을 쓴다 — 에이전트 폴더 `~/.pi/agent/mcp.json`, 프로젝트만 `.pi/mcp.json`(`--local`, 프로젝트를 신뢰해야 읽힘).
-`packages/adapters/pi-agent/src/config.ts` 의 `piMcpConfigSnippet()` 이 만드는 값:
+지우려면 같은 경로로 `pi remove "<같은 경로>"`. 파일은 복사되지 않고 설치 폴더를 그대로 읽으므로, 설치 폴더를 새로 받으면 Pi 를 다시 켜는 것만으로 반영됩니다.
 
-macOS / Linux:
+## 2. 사용
 
-```json
-{
-  "mcpServers": {
-    "ai-talk": {
-      "command": "bun",
-      "args": ["run", "--cwd", "/home/<you>/.ai-talk-to-assistant-mcp/app/packages/adapters/pi-agent", "--shell=bun", "--silent", "start"],
-      "timeout": 180
-    }
-  }
-}
-```
+Pi 대화 화면에서 **"비서 연결해 줘"** 라고 말하거나 `/ai-talk on` 을 입력합니다. 입력창 위에 나온 내용을 복사해 비서에게 보내면 끝입니다.
 
-Windows(JSON 안에서는 `\\` 또는 `/` 를 쓴다. `%LOCALAPPDATA%` 는 펼쳐지지 않으므로 실제 경로를 적는다):
+| 하고 싶은 것 | 말로 | 명령 |
+|---|---|---|
+| 연결하기 | 비서 연결해 줘 | `/ai-talk on` |
+| 끊기 | 비서 연결 끊어 줘 | `/ai-talk off` |
+| 확인하기 | 연결됐어? | `/ai-talk status` |
 
-```json
-{
-  "mcpServers": {
-    "ai-talk": {
-      "command": "bun",
-      "args": ["run", "--cwd", "C:/Users/<you>/AppData/Local/ai-talk-to-assistant-mcp/app/packages/adapters/pi-agent", "--shell=bun", "--silent", "start"],
-      "timeout": 180
-    }
-  }
-}
-```
+- **이 채팅방을 닫으면 연결도 자동으로 끊깁니다.** 새 대화(`/new`)를 시작해도 끊깁니다.
+- 비서는 채팅방 이름으로 이 화면을 알아봅니다. `/name 원하는이름` 으로 바꿀 수 있습니다.
+- 채팅방 여러 개를 동시에 연결해도 서로 섞이지 않습니다.
+- 비서는 무엇도 대신 승인할 수 없고, 새 연결을 열거나 끊을 수도 없습니다. "비서 연결해 줘"는 직접 입력했을 때만 됩니다.
+- 비서의 일을 처리하는 도중에 직접 글을 쓰면, 그 답은 비서에게 보내지 않을 수 있습니다.
 
-CLI 로도 추가할 수 있다: `pi mcp add ai-talk -- bun run --cwd <어댑터 폴더> --shell=bun --silent start`
-(`--local` 이면 `.pi/mcp.json`). 확인은 `pi mcp list`. 도구: `channel_on`, `channel_off`, `channel_status`, `next_message`, `reply`(폴링 방식 — 푸시 아님).
+> **주의**: Pi 는 권한 확장이 없으면 명령 실행과 파일 수정을 **묻지 않고** 합니다. 비서의 지시도 마찬가지입니다.
+> 믿을 수 있는 비서만 연결하고, 승인을 받고 싶으면 권한 확장을 먼저 설치하세요.
+> 권한 확장이 있으면 "비서 연결해 줘"라고 했을 때 `ai_talk_open` 사용을 한 번 물을 수 있습니다. 허용(Yes)을 고르면 됩니다.
 
-**`timeout`(초)**: Pi 의 MCP 요청 제한 시간은 기본 60초인데 `channel_on` 은 공개 주소가 응답할 때까지 최대 120초 걸릴 수 있다.
-`pi mcp add` 에는 이 옵션이 없으므로 추가한 뒤 `mcp.json` 에 `"timeout": 180` 을 넣는다. 빠뜨려도 서버가 여는 동안 progress 알림을 보내며,
-Pi 1.12.0 은 progress 를 받으면 제한 시간을 다시 센다(실측).
+---
 
-### 세션 이름·프로젝트·id
+아래는 자세한 설명(개발자용)입니다.
 
-| 값 | 출처 |
-|---|---|
-| 프로젝트 | `AI_TALK_PROJECT`, 없으면 MCP `roots/list` 의 Pi 세션 작업 폴더 이름(`--cwd` 와 무관). 소문자, 공백·기호는 `-`, 한글은 유지 |
-| id | `AI_TALK_SESSION_ID` 의 **끝** 8자리, 없으면 **난수**. Pi 는 MCP 서버에 세션 id 를 주지 않는다(실제 Pi 세션 id 와 다르다) |
-| 이름 | `AI_TALK_SESSION_NAME`, 없으면 프로젝트 이름. Pi 의 `/name` 값은 MCP 서버에 오지 않는다 |
+## 확장의 동작
 
-실측한 Pi → MCP 서버 전달 내용:
+- 위치: `<앱>/packages/adapters/pi-agent/extension/index.ts`. `<홈>` = `~/.ai-talk-to-assistant-mcp`(Windows `%LOCALAPPDATA%\ai-talk-to-assistant-mcp`), `<앱>` = `<홈>/app`. npm 의존성과 Bun 이 필요 없습니다.
+- 채널은 Pi 프로세스 안에서 돕니다. Pi 를 켤 때는 아무 포트도 열지 않습니다.
+- 명령: `/ai-talk on [초] [local]` (초: 연결 코드 유효 시간 15–600, 기본 120. `local`: 이 PC 안에서만). `AI_TALK_LOCAL=1` 이면 항상 이 PC 안에서만.
+- 모델이 부르는 도구: `ai_talk_open`, `ai_talk_close`, `ai_talk_status`. 연결 주소와 코드는 화면(위젯)에만 나오고 LLM 대화 문맥에는 들어가지 않습니다. 열기/끊기 도구는 현재 실행의 사용자 메시지가 모두 직접 입력(`input` 이벤트의 `source: "interactive"`)일 때만 동작하며, 확장이 직접 거절합니다. 다른 확장이 입력 글을 통째로 바꾸거나 `/skill`·템플릿으로 펼친 입력도 거절합니다(`/ai-talk` 를 쓰면 됩니다).
+- 비서 메시지는 한 번에 하나씩, Pi 가 한가할 때 보냅니다. 명령 펼치기 없이 보내므로 `/`·`!` 로 시작해도 명령이나 셸로 해석되지 않습니다. 중단·오류·빈 답은 그 사실을 짧게 답장합니다.
+- 승인은 Pi 화면에서 사용자가 합니다. 비서 일 처리 중 확인 창이 뜨면 비서에게 `approval_needed` 알림만 갑니다.
+- 대화형 화면이 아닌 RPC·print 모드와 브리지(`AI_TALK_BRIDGE=1`)에서는 열지 않습니다.
+- 예전의 `mcp.json` `ai-talk` 등록은 **이 확장을 쓰면 필요 없습니다.** 남아 있어도 명령·도구 이름은 겹치지 않으며, 그 `channel_on`/`channel_off` 도 직접 입력한 요청이 아니면 막습니다. 지우려면 `pi mcp remove ai-talk`.
 
-- 작업 폴더: 세션 폴더(`cwd` 설정이나 `bun run --cwd` 로 바뀜).
-- 환경 변수: Pi 프로세스의 것을 물려받는다(`PI_CODING_AGENT` 등). `PI_SESSION_ID` 는 Pi 가 셸 도구에만 넣으므로 어댑터는 읽지 않는다(Pi 안에서 띄운 Pi 라면 바깥 세션 값이 된다).
-- `initialize`: `clientInfo {name: "pi", version: "1.12.0"}`, `capabilities {roots: {}}`.
-- `tools/call` 의 `_meta`: `progressToken` 뿐.
+## 실측 (2026-12-28, Windows 11, Pi 1.12.0, local 모드, Claude Haiku 4.5)
 
-### 알아 둘 것
+- 확인: `/ai-talk on local` → 연결 → 메시지 → 자동 답장, 직접 입력한 대화의 답은 나가지 않음, `/` 로 시작하는 비서 글, `off`·`/new`·`/quit` 뒤 서버 종료, 권한 확인 창과 `approval_needed`, 말로 열기·확인·끊기, 비서 메시지로 시작한 실행에서 끊기 도구 거절, `/name` 반영, 두 화면 동시 연결.
+- 확인: 창 닫기 / Pi node 프로세스 강제 종료 / 실행기 강제 종료 뒤 자식 프로세스(cloudflared 대신 가짜 실행 파일)가 남지 않음.
+- 확인하지 못함: 인터넷(Quick Tunnel) 모드, macOS/Linux(강제 종료 시 자식 프로세스가 남을 수 있는지 포함), 임시 설정 폴더가 아닌 실제 설정에 `pi install` 한 상태.
 
-- 기본 노출 방식이 `codemode` 라 모델은 `tools.mcp__ai_talk__channel_on({})` 처럼 호출한다. 권한 확장이 있으면 `codemode` 와 도구 호출에 각각 승인이 뜰 수 있고,
-  `pi -p` 처럼 승인 화면이 없으면 거부된다(이번 실측에는 권한 확장이 없었다). 직접 노출은 서버 항목에 `"exposure": "direct"`.
-- `AI_TALK_LOCAL=1`(Pi 를 띄운 환경 또는 `env`)이면 `channel_on {}` 도 터널을 열지 않는다.
-- 채널이 닫히거나 새 어시스턴트가 연결되면 읽지 않은 메시지는 버린다. 연결이 없으면 `next_message` 는 이유를 알려 주고 메시지를 돌려주지 않는다.
+## 다른 방법
 
-## 방법 B — RPC 브리지 (터미널에서 직접 실행)
+### MCP 등록 (`mcp.json`, 가져오기 방식, Bun 필요)
 
-`bridge-cli.ts` 가 `pi --mode rpc` 를 띄우고 채널을 연 뒤 연결 안내문을 보여 준다. 어시스턴트 메시지는 Pi 프롬프트가 되고, 최종 답은 자동으로 답장된다. **작업할 프로젝트 폴더에서** 실행한다(Bun 필요).
+비서 메시지를 모델이 `next_message` 로 가져오고 `reply` 로 답합니다(자동 전달 아님). 등록:
 
 ```bash
-bun <앱>/packages/adapters/pi-agent/src/bridge-cli.ts
+pi mcp add ai-talk -- bun run --cwd <앱>/packages/adapters/pi-agent --shell=bun --silent start
 ```
 
-```powershell
-# Windows
-bun "$env:LOCALAPPDATA\ai-talk-to-assistant-mcp\app\packages\adapters\pi-agent\src\bridge-cli.ts"
+- `~/.pi/agent/mcp.json` 의 해당 항목에 `"timeout": 180` 을 넣으세요(Pi 기본 60초, 열기는 최대 120초).
+- 도구: `channel_on`, `channel_off`, `channel_status`, `next_message`, `reply`. 환경 변수: `AI_TALK_PROJECT`, `AI_TALK_SESSION_ID`, `AI_TALK_SESSION_NAME`(Pi 는 MCP 서버에 세션 id·이름을 주지 않습니다).
+
+### RPC 브리지 (별도 터미널, Bun 필요)
+
+`pi --mode rpc` 를 따로 띄웁니다. 작업할 프로젝트 폴더에서:
+
+```bash
+bun <앱>/packages/adapters/pi-agent/src/bridge-cli.ts [--local] [--seconds N] [--approval-seconds N] [--cwd <폴더>] [-- <Pi 인자>]
 ```
 
-| 옵션 | 뜻 |
-|---|---|
-| `--local` | 터널 없이 이 PC 안에서만 |
-| `--seconds N` | 연결 코드 유효 시간(15–600초, 기본 120) |
-| `--approval-seconds N` | 승인 요청에 답을 기다리는 시간(기본 300초) |
-| `--cwd <폴더>` | Pi 작업 폴더. `bun run --cwd <어댑터 폴더> bridge` 로 띄우면 반드시 지정 |
-| `-- <Pi 인자>` | 뒤의 인자는 `pi` 에 그대로 전달(예: `--seconds 120 -- --no-session`). Bun 이 파일 이름 바로 뒤의 `--` 를 없애므로 `--` 앞에 브리지 옵션을 하나 이상 적는다 |
-
-- **끝내기**: Ctrl+C. 채널, 터널, Pi 프로세스 트리를 정리한다. 어시스턴트가 채널을 닫아도 브리지가 끝난다. 코드가 만료되면 끄고 다시 실행한다.
-- **승인 요청**: Pi 확장의 `select`/`confirm`/`input`/`editor` 대화상자는 브리지 터미널에 뜨고, 사용자가 직접 답한다(`editor` 는 한 줄만). 어시스턴트에게는 `approval_needed` 알림만 가며, 어시스턴트 메시지는 답이 될 수 없다. 터미널 입력이 없거나 시간이 지나면 취소로 응답하고 그 이유를 답장에 붙인다.
-- 어시스턴트 메시지가 `/` 로 시작하면 Pi 확장 명령으로 실행되지 않도록 `(remote message) ` 를 앞에 붙인다.
-- 새 연결이나 채널 닫기 때, 이전 연결의 대기 메시지·진행 중 답장·열린 승인 요청은 버린다(진행 중인 Pi 작업 자체는 끝까지 돈다).
-
-### 브리지가 띄운 Pi 와 ai-talk MCP 서버
-
-방법 A 로 `mcp.json` 에 `ai-talk` 를 등록했다면 브리지가 띄운 Pi 도 그 서버를 띄운다. 브리지는 `--exclude-tools mcp__ai_talk__*` 로 **도구만 숨긴다**(서버 프로세스는 뜨고, 브리지를 끝내면 함께 끝난다). Pi 1.12.0 에는 서버 하나만 끄는 실행 옵션을 찾지 못했다. 프로세스까지 막으려면:
-
-- `--seconds 120 -- --no-mcp`: 이번 실행의 **모든** MCP 서버를 끈다.
-- 프로젝트의 `.pi/mcp.json` 에 `{"mcpServers":{"ai-talk":{"enabled":false}}}` (신뢰한 프로젝트에서만 읽힌다. 그 프로젝트의 일반 Pi 세션에서도 꺼진다).
-
-### 실측 (2026-12-28, Windows 11, Pi 1.12.0, Bun 1.3.13, `--local`)
-
-- 확인: 채널 열기 → 연결 → 메시지 → 답장 왕복. 승인 대화상자(시험용 확장의 `confirm`)의 터미널 취소, 시간 초과, 터미널 입력 없음 → 취소 뒤 이유가 답장으로 감. 시간 초과 뒤 다음 메시지 처리. 승인 대기 중 온 "yes, approved" 메시지는 답으로 쓰이지 않음. Ctrl+C 뒤 띄운 프로세스가 남지 않음. `session_info_changed` 수신. 위 MCP 제외 방법 세 가지의 동작.
-- 확인하지 못함: 실제 Pi 에서의 **허용** 응답(가짜 Pi 시험으로만 확인), 권한 확장(`pi-permission-system`)의 실제 승인 요청, Quick Tunnel 모드, macOS/Linux, 진행 중 `streamingBehavior`(브리지는 한 번에 하나씩 보내 쓰지 않는다). 확장이 스스로 대화상자를 거둬들인 경우(`timeout` 필드 없이) Pi 가 알려 주지 않아, 터미널 질문은 턴이 끝나거나 시간이 지날 때까지 남는다.
+- 끝내기는 Ctrl+C. Pi 확장의 승인·입력 창은 브리지 터미널에서 직접 답합니다(시간이 지나면 취소).
+- `mcp.json` 에 `ai-talk` 가 있으면 브리지는 그 도구를 숨깁니다. 서버 프로세스까지 막으려면 `-- --no-mcp`(브리지 옵션을 `--` 앞에 하나 이상).
 
 ## 확인한 문서 (2026-12-28, Context7 `/earendil-works/pi` + docs.earendil.com/pi)
 
@@ -119,8 +86,5 @@ bun "$env:LOCALAPPDATA\ai-talk-to-assistant-mcp\app\packages\adapters\pi-agent\s
 | 이벤트 | `message_update.assistantMessageEvent` (`text_delta {contentIndex, delta}`, `text_end {content}`, …), `message_end {message}`, `agent_end`, **`agent_settled`**(완료 판단 기준) |
 | 종료 | stdin 닫기 = 정상 종료 요청, SIGTERM/SIGHUP 도 정상 종료 |
 | MCP | `mcp.json` `mcpServers` 의 stdio 모양 `{command, args, env, cwd, timeout}`, `pi mcp add <server> [--local] -- <cmd> [args]` |
-
-## 아직 확인하지 못한 것
-
-- (방법 A) 실제 LLM 모델이 `next_message` 를 스스로 알맞게 호출하는지, 권한 확장이 있는 대화형 화면의 승인 흐름.
-- macOS/Linux 실기.
+| 확장 | `registerCommand`, `registerTool`, `sendUserMessage`, 이벤트 `input`·`message_start`·`message_end`·`agent_settled`·`ui_prompt_start`·`session_shutdown` (docs/extensions.md) |
+| 설치 | `pi install <로컬 경로>` 는 복사 없이 참조, `package.json` 의 `pi.extensions` (docs/packages.md) |

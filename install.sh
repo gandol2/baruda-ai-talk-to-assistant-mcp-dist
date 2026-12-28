@@ -106,6 +106,18 @@ else
 fi
 
 # 3) dependencies (best effort when bun exists)
+# With AI_TALK_AGENT the caller wants a finished setup, so a missing Bun is installed too (official installer, no root).
+if [ -n "${AI_TALK_AGENT:-}" ] && ! command -v bun >/dev/null 2>&1; then
+  bun_bin="${BUN_INSTALL:-$HOME/.bun}/bin"
+  if [ ! -x "$bun_bin/bun" ]; then
+    say "ai-talk: installing Bun (https://bun.sh)"
+    fetch "https://bun.sh/install" "$tmp_dir/bun-install.sh" || die "could not download the Bun installer"
+    bash "$tmp_dir/bun-install.sh" </dev/null >&2 || die "Bun could not be installed. Install it from https://bun.sh and run this again."
+  fi
+  PATH="$bun_bin:$PATH"
+  AI_TALK_NEW_WINDOW=1
+  export PATH AI_TALK_NEW_WINDOW
+fi
 if command -v bun >/dev/null 2>&1; then
   if deps_output="$(cd "$app_dir" && bun install --no-summary 2>&1)"; then
     say "ai-talk: dependencies installed"
@@ -122,4 +134,8 @@ say "ai-talk is installed."
 say "  home : $home_dir"
 say "  app  : $app_dir"
 say "  bin  : $bin_dir/cloudflared"
-say "Next: read $app_dir/INSTALL.md and $app_dir/docs/setup/<agent>.md (claude-code | codex-cli | pi-agent)."
+if [ -n "${AI_TALK_AGENT:-}" ]; then
+  bun "$app_dir/packages/adapters/register.ts" "$AI_TALK_AGENT" </dev/null || die "ai-talk is installed, but could not be added to $AI_TALK_AGENT"
+else
+  say "Next: read $app_dir/INSTALL.md and $app_dir/docs/setup/<agent>.md (claude-code | codex-cli | pi-agent)."
+fi

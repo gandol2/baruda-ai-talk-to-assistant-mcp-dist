@@ -9,6 +9,7 @@
  * Lifecycle safety:
  *  - `stop()` kills the child (process group on POSIX, `taskkill /t /f` on Windows) and waits
  *    for it to exit, escalating to SIGKILL after a grace period.
+ *  - The child runs under child-guard.mjs, which ends it when this process is killed.
  *  - A process `exit` hook kills the child if the host exits without calling stop() (no orphan
  *    cloudflared processes left behind).
  *  - `status()` / `health()` expose state for the adapter's channel_status tool.
@@ -18,6 +19,8 @@
  */
 
 import { spawn, spawnSync } from 'node:child_process'
+import { basename } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { Tunnel, TunnelStartResult, TunnelStatus } from './types.ts'
 import { ensureCloudflared } from './cloudflared.ts'
 import type { CloudflaredResolution, EnsureCloudflaredOptions } from './cloudflared.ts'
@@ -79,11 +82,17 @@ export function quickTunnelArgs(port: number, extra: string[] = []): string[] {
   return ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${port}`, ...extra]
 }
 
+/** The runtime for child-guard.mjs. A host packed into its own executable cannot run scripts itself. */
+function scriptRuntime(): string {
+  return /^(node|bun)(\.exe)?$/i.test(basename(process.execPath)) ? process.execPath : 'bun'
+}
+
 const defaultSpawn: SpawnLike = (command, args, options) => {
-  const child = spawn(command, args, {
+  // The guard ends the command when this process dies without cleaning up; stdin is its life line.
+  const child = spawn(scriptRuntime(), [fileURLToPath(new URL('./child-guard.mjs', import.meta.url)), command, ...args], {
     env: options.env,
     detached: options.detached === true,
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: ['pipe', 'pipe', 'pipe'],
     windowsHide: true,
   })
   return child as unknown as ChildProcessLike
