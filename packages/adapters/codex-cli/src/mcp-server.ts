@@ -57,7 +57,7 @@ export function formatOpenResult(opened: Extract<Awaited<ReturnType<Channel['ope
     opened.local ? 'Scope: this PC only (no tunnel)' : 'Scope: Cloudflare Quick Tunnel is on — reachable from the internet until the channel closes',
     ...(opened.warning ? ['Warning: an assistant is already connected. When the new code is used, the current connection is cut.'] : []),
     '',
-    'INVITE — the user pastes this to their assistant:',
+    'INVITE — show these lines to the user word for word in one fenced code block, to paste to their assistant:',
     opened.invite,
   ].join('\n')
 }
@@ -116,7 +116,7 @@ export function createChannelMcpServer(options: ChannelMcpOptions): ChannelMcpSe
   ].join('\n')
 
   const server = new Server(
-    { name: 'ai-talk', version: '0.2.1' },
+    { name: 'ai-talk', version: '0.2.2' },
     { capabilities: { tools: {} }, instructions },
   )
 
