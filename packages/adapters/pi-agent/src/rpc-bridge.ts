@@ -15,12 +15,17 @@
  *               agent_end, agent_settled  ← completion: wait for agent_settled
  *   - shutdown: close stdin for an orderly shutdown; SIGTERM/SIGHUP also start an orderly shutdown.
  *
- * NOT verified against a live `pi` binary on the user's PC (see docs/setup/pi-agent.md).
+ *   - dialogs:  { type: "extension_ui_request", id, method: "select" | "confirm" | "input" | "editor" }
+ *               block until { type: "extension_ui_response", id, value | confirmed | cancelled };
+ *               other methods (notify, setStatus, …) take no response (rpc-extension-ui.md, Pi 1.12.0).
+ *
+ * Dialogs are answered only through `onDialog` (the bridge user's own terminal). Channel messages
+ * go to the prompt queue and have no path to a dialog answer.
  * Unit tests run the bridge against a mock `pi --mode rpc` script implementing this contract.
  */
 
-import { spawn } from 'node:child_process'
-import type { ChildProcessLike, SpawnLike } from '../../../core/src/index.ts'
+import { spawn, spawnSync } from 'node:child_process'
+import type { ChildProcessLike, SpawnLike, SpawnOptionsLike } from '../../../core/src/index.ts'
 import type { PiSession } from './session.ts'
 
 export interface PiRpcBridgeStatus {
@@ -32,13 +37,40 @@ export interface PiRpcBridgeStatus {
   error: string | null
 }
 
+/** A Pi extension dialog that blocks the run until it is answered. */
+export interface PiDialogRequest {
+  id: string
+  method: 'select' | 'confirm' | 'input' | 'editor'
+  title: string
+  message?: string
+  options?: string[]
+  placeholder?: string
+  prefill?: string
+  /** Set by Pi when it resolves the dialog by itself after this many ms. */
+  timeout?: number
+}
+
+/** null = cancel. */
+export type PiDialogAnswer = { value: string } | { confirmed: boolean } | null
+
 export interface PiRpcBridgeOptions {
   /** Default 'pi'. */
   command?: string
   /** Default ['--mode', 'rpc']. */
   args?: string[]
+  /** Working directory of the Pi process. */
   cwd?: string
   session?: PiSession
+  /** Ask the user at this PC. Omit when there is no terminal: every dialog is then cancelled. */
+  onDialog?: (request: PiDialogRequest, signal: AbortSignal) => Promise<PiDialogAnswer>
+  /** A dialog is waiting (notification only). */
+  onApprovalNeeded?: (payload: { tool_name: string; description: string }) => void
+  /** Default 300_000 ms. The dialog is cancelled when it passes. */
+  dialogTimeoutMs?: number
+  /** Pi ended without stop(). */
+  onExit?: (error: string) => void
+  /** Kill a process tree on Windows (tests). */
+  killTreeFn?: (pid: number) => void
   onReply: (text: string, meta: { reply_to: string }) => void
   onLog?: (line: string) => void
   spawnFn?: SpawnLike
@@ -73,10 +105,23 @@ interface CurrentPrompt {
   finalText: string
   settled: boolean
   timer: ReturnType<typeof setTimeout> | null
+  /** Why a dialog of this prompt was cancelled (reported in the reply). */
+  notes: Set<string>
+  /** The connection that sent this prompt is gone: no reply, no dialogs. */
+  discarded: boolean
+}
+
+const DIALOG_METHODS = new Set(['select', 'confirm', 'input', 'editor'])
+
+const killTree = (pid: number): void => {
+  try {
+    spawnSync('taskkill', ['/pid', String(pid), '/t', '/f'], { stdio: 'ignore', windowsHide: true })
+  } catch {}
 }
 
 const defaultSpawn: SpawnLike = (command, args, options) => {
   const child = spawn(command, args, {
+    cwd: (options as SpawnOptionsLike & { cwd?: string }).cwd,
     env: options.env,
     detached: options.detached === true,
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -124,6 +169,18 @@ export class PiRpcBridge {
   private current: CurrentPrompt | null = null
   private sessionId: string | null = null
   private onChildExit: (() => void) | null = null
+  private exitHook: (() => void) | null = null
+  private readonly onDialog: PiRpcBridgeOptions['onDialog']
+  private readonly onApprovalNeeded: PiRpcBridgeOptions['onApprovalNeeded']
+  private readonly onExit: PiRpcBridgeOptions['onExit']
+  private readonly dialogTimeoutMs: number
+  private readonly killTreeFn: (pid: number) => void
+  /** Dialogs are shown one at a time. */
+  private dialogChain: Promise<void> = Promise.resolve()
+  private readonly dialogs = new Set<AbortController>()
+  private toolName = ''
+  /** An abort is in flight: hold the queue until Pi is idle again. */
+  private aborting = false
 
   constructor(options: PiRpcBridgeOptions) {
     this.command = options.command ?? 'pi'
@@ -138,6 +195,11 @@ export class PiRpcBridge {
     this.requestTimeoutMs = options.requestTimeoutMs ?? 10_000
     this.promptTimeoutMs = options.promptTimeoutMs ?? 600_000
     this.stopGraceMs = options.stopGraceMs ?? 2_000
+    this.onDialog = options.onDialog
+    this.onApprovalNeeded = options.onApprovalNeeded
+    this.onExit = options.onExit
+    this.dialogTimeoutMs = options.dialogTimeoutMs ?? 300_000
+    this.killTreeFn = options.killTreeFn ?? killTree
   }
 
   status(): PiRpcBridgeStatus {
@@ -157,7 +219,7 @@ export class PiRpcBridge {
     this.lastError = null
     let child: StdioChild
     try {
-      const options = { env: this.env, detached: this.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] }
+      const options = { cwd: this.cwd, env: this.env, detached: this.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] }
       child = this.spawnFn(this.command, this.args, options) as StdioChild
     } catch (err) {
       this.state = 'failed'
@@ -165,6 +227,9 @@ export class PiRpcBridge {
       throw new Error(this.lastError)
     }
     this.child = child
+    this.installExitHook()
+    // A write after Pi died must not crash the host.
+    ;(child.stdin as { on?: (event: string, cb: () => void) => void } | null | undefined)?.on?.('error', () => {})
 
     let buf = ''
     child.stdout?.on('data', (chunk: Buffer | string) => {
@@ -194,6 +259,9 @@ export class PiRpcBridge {
     })
     child.on('exit', (code: number | null, signal: NodeJS.Signals | null) => {
       this.child = null
+      this.uninstallExitHook()
+      this.cancelDialogs()
+      const unexpected = this.state === 'running'
       if (this.state !== 'stopped') {
         this.state = 'failed'
         this.lastError = `pi --mode rpc exited (code ${code ?? 'null'}, signal ${signal ?? 'null'})`
@@ -202,6 +270,7 @@ export class PiRpcBridge {
       const cb = this.onChildExit
       this.onChildExit = null
       cb?.()
+      if (unexpected) this.onExit?.(this.lastError as string)
     })
 
     try {
@@ -214,9 +283,12 @@ export class PiRpcBridge {
       this.state = 'running'
       this.pump()
     } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      // Do not leave a half-started Pi behind.
+      await this.stop()
       this.state = 'failed'
-      this.lastError = err instanceof Error ? err.message : String(err)
-      throw err instanceof Error ? err : new Error(this.lastError)
+      this.lastError = message
+      throw err instanceof Error ? err : new Error(message)
     }
   }
 
@@ -224,6 +296,7 @@ export class PiRpcBridge {
     const child = this.child
     this.state = 'stopped'
     this.queue.length = 0
+    this.cancelDialogs()
     if (this.current) {
       if (this.current.timer) clearTimeout(this.current.timer)
       this.current = null
@@ -267,7 +340,12 @@ export class PiRpcBridge {
         })
       })
     const ordered = await waitFor(this.stopGraceMs)
-    if (!ordered && this.child === child) {
+    if (!ordered && this.child === child && this.platform === 'win32') {
+      // child.kill() ends only the top process (pi.cmd → node → node): take the whole tree first.
+      if (child.pid) this.killTreeFn(child.pid)
+      signal('SIGKILL')
+      await waitFor(2_000)
+    } else if (!ordered && this.child === child) {
       signal('SIGTERM')
       const terminated = await waitFor(1_000)
       if (!terminated && this.child === child) {
@@ -277,6 +355,14 @@ export class PiRpcBridge {
     }
     if (this.child === child) this.child = null
     this.onChildExit = null
+    this.uninstallExitHook()
+  }
+
+  /** The connection that sent the queued instructions is gone (channel closed or newly paired). */
+  reset(): void {
+    this.queue.length = 0
+    if (this.current) this.current.discarded = true
+    this.cancelDialogs()
   }
 
   async deliver(text: string, meta: { message_id: string }): Promise<void> {
@@ -286,17 +372,24 @@ export class PiRpcBridge {
   }
 
   private pump(): void {
-    if (this.current || this.state !== 'running' || this.queue.length === 0) return
+    if (this.current || this.aborting || this.state !== 'running' || this.queue.length === 0) return
     const next = this.queue.shift() as QueuedPrompt
-    const cur: CurrentPrompt = { messageId: next.messageId, delta: '', textEnd: '', finalText: '', settled: false, timer: null }
+    const cur: CurrentPrompt = {
+      messageId: next.messageId,
+      delta: '',
+      textEnd: '',
+      finalText: '',
+      settled: false,
+      timer: null,
+      notes: new Set(),
+      discarded: false,
+    }
     this.current = cur
-    cur.timer = setTimeout(() => {
-      if (this.current !== cur || cur.settled) return
-      this.onLog(`prompt did not settle within ${this.promptTimeoutMs} ms`)
-      this.finishCurrent(`(Pi did not settle within ${Math.round(this.promptTimeoutMs / 1000)} s)`)
-    }, this.promptTimeoutMs)
+    this.armPromptTimer(cur)
     // Verified: { id, type: "prompt", message }
-    this.request({ type: 'prompt', message: next.text }, cur)
+    // Pi runs a leading "/" as an extension command, which could change its settings: keep remote text plain.
+    const message = next.text.trimStart().startsWith('/') ? `(remote message) ${next.text}` : next.text
+    this.request({ type: 'prompt', message }, cur)
       .then(res => {
         const r = res as { success?: boolean; error?: string; data?: { disposition?: string } }
         if (this.current !== cur || cur.settled) return
@@ -315,13 +408,113 @@ export class PiRpcBridge {
       })
   }
 
+  private armPromptTimer(cur: CurrentPrompt): void {
+    if (cur.timer) clearTimeout(cur.timer)
+    cur.timer = setTimeout(() => {
+      if (this.current !== cur || cur.settled) return
+      this.onLog(`prompt did not settle within ${this.promptTimeoutMs} ms`)
+      this.cancelDialogs()
+      this.aborting = true
+      void this.request({ type: 'abort' })
+        .catch(() => {})
+        .then(() => {
+          this.aborting = false
+          this.pump()
+        })
+      this.finishCurrent(`(Pi did not settle within ${Math.round(this.promptTimeoutMs / 1000)} s)`)
+    }, this.promptTimeoutMs)
+  }
+
+  private cancelDialogs(): void {
+    for (const c of this.dialogs) c.abort()
+  }
+
+  private handleDialog(rec: Record<string, unknown>): void {
+    const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined)
+    const request: PiDialogRequest = {
+      id: String(rec.id),
+      method: rec.method as PiDialogRequest['method'],
+      title: str(rec.title) ?? '',
+      message: str(rec.message),
+      options: Array.isArray(rec.options) ? rec.options.map(String) : undefined,
+      placeholder: str(rec.placeholder),
+      prefill: str(rec.prefill),
+      timeout: typeof rec.timeout === 'number' && rec.timeout > 0 ? rec.timeout : undefined,
+    }
+    const cur = this.current
+    // Created now so that reset()/stop() also cancel dialogs still waiting for their turn.
+    const controller = new AbortController()
+    this.dialogs.add(controller)
+    if (cur) {
+      // The user's thinking time does not count against the prompt.
+      if (cur.timer) clearTimeout(cur.timer)
+      cur.timer = null
+    }
+    if (!cur?.discarded) {
+      this.onApprovalNeeded?.({
+        tool_name: this.toolName || request.method,
+        description: [request.title, request.message].filter(Boolean).join('\n').slice(0, 500),
+      })
+    }
+    this.dialogChain = this.dialogChain
+      .then(() => this.answerDialog(request, controller, cur))
+      .catch(err => this.onLog(`dialog failed: ${err instanceof Error ? err.message : err}`))
+  }
+
+  private async answerDialog(request: PiDialogRequest, controller: AbortController, cur: CurrentPrompt | null): Promise<void> {
+    const signal = controller.signal
+    let answer: PiDialogAnswer = null
+    let reason = ''
+    if (signal.aborted || cur?.discarded) {
+      reason = 'the request was withdrawn'
+    } else if (!this.onDialog) {
+      reason = 'no terminal input is available on the bridge'
+    } else {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const limit = Math.min(this.dialogTimeoutMs, request.timeout ?? Infinity)
+      const cancelled = new Promise<null>(resolve => {
+        timer = setTimeout(() => {
+          reason = `nobody answered at the bridge terminal within ${Math.round(limit / 1000)} s`
+          controller.abort()
+        }, limit)
+        signal.addEventListener('abort', () => resolve(null), { once: true })
+      })
+      try {
+        answer = await Promise.race([this.onDialog(request, signal), cancelled])
+      } catch (err) {
+        this.onLog(`terminal input failed: ${err instanceof Error ? err.message : err}`)
+      }
+      clearTimeout(timer)
+      if (signal.aborted) answer = null
+      if (answer === null) reason ||= 'the request was cancelled at the bridge terminal'
+    }
+    this.dialogs.delete(controller)
+
+    let body: Record<string, unknown> = { cancelled: true }
+    if (answer && request.method === 'confirm') {
+      if ('confirmed' in answer) body = { confirmed: answer.confirmed === true }
+    } else if (answer && 'value' in answer) {
+      if (request.method !== 'select' || request.options?.includes(answer.value)) body = { value: answer.value }
+    }
+    if (body.cancelled) cur?.notes.add(reason || 'the answer was not valid')
+    try {
+      this.write({ type: 'extension_ui_response', id: request.id, ...body })
+    } catch {}
+    if (cur && this.current === cur && !cur.settled && this.dialogs.size === 0) this.armPromptTimer(cur)
+  }
+
   private finishCurrent(text: string): void {
     const cur = this.current
     if (!cur || cur.settled) return
     cur.settled = true
     if (cur.timer) clearTimeout(cur.timer)
     this.current = null
-    this.onReply(text, { reply_to: cur.messageId })
+    this.toolName = ''
+    this.cancelDialogs()
+    if (!cur.discarded) {
+      const notes = [...cur.notes].map(n => `(Pi asked for approval or input, and it was not given: ${n}.)`)
+      this.onReply([...notes, text || '(Pi finished without a text answer)'].join('\n'), { reply_to: cur.messageId })
+    }
     this.pump()
   }
 
@@ -370,8 +563,17 @@ export class PiRpcBridge {
       return
     }
     if (type === 'extension_ui_request') {
-      // Extension dialogs need a UI client; ai-talk does not answer them (TBD with a live Pi).
-      this.onLog(`extension_ui_request ignored: ${String(rec.method ?? rec.title ?? '')}`)
+      if (typeof rec.id === 'string' && DIALOG_METHODS.has(String(rec.method))) this.handleDialog(rec)
+      else if (rec.method === 'notify') this.onLog(`notice from pi: ${String(rec.message ?? '')}`)
+      return
+    }
+    if (type === 'tool_execution_start') {
+      if (typeof rec.toolName === 'string') this.toolName = rec.toolName
+      return
+    }
+    if (type === 'session_info_changed') {
+      // An absent name means it was cleared.
+      this.session?.setName(typeof rec.name === 'string' ? rec.name : '')
     }
   }
 
@@ -398,6 +600,25 @@ export class PiRpcBridge {
         reject(err instanceof Error ? err : new Error(String(err)))
       }
     })
+  }
+
+  /** Kill the Pi tree if the host exits without stop(). */
+  private installExitHook(): void {
+    this.uninstallExitHook()
+    this.exitHook = () => {
+      const pid = this.child?.pid
+      if (!pid) return
+      if (this.platform === 'win32') return this.killTreeFn(pid)
+      try {
+        process.kill(-pid, 'SIGKILL')
+      } catch {}
+    }
+    process.once('exit', this.exitHook)
+  }
+
+  private uninstallExitHook(): void {
+    if (this.exitHook) process.removeListener('exit', this.exitHook)
+    this.exitHook = null
   }
 
   private failAllPending(err: Error): void {

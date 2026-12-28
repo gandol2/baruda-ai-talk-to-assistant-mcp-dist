@@ -72,8 +72,8 @@ docs/setup/<claude-code|codex-cli|pi-agent>.md 를 읽고 설정과 동작 확�
 |---|---|
 | [INSTALL.md](INSTALL.md) | 설치·첫 실행·확인 방법(사람과 LLM 모두 읽을 수 있게) |
 | [docs/setup/claude-code.md](docs/setup/claude-code.md) | Claude Code 플러그인 설치와 사용 (`/ai-talk:on`) |
-| [docs/setup/codex-cli.md](docs/setup/codex-cli.md) | Codex CLI `config.toml` MCP 설정 / app-server 브리지 초안 |
-| [docs/setup/pi-agent.md](docs/setup/pi-agent.md) | Pi Agent `mcp.json` 설정 / RPC 브리지 초안 |
+| [docs/setup/codex-cli.md](docs/setup/codex-cli.md) | Codex CLI `config.toml` MCP 설정 / app-server 브리지 |
+| [docs/setup/pi-agent.md](docs/setup/pi-agent.md) | Pi Agent `mcp.json` 설정 / RPC 브리지 |
 | [PROTOCOL.md](PROTOCOL.md) | 어시스턴트가 `/guide`에서 읽는 안내 문서 |
 | [docs/sources.md](docs/sources.md) | 플랫폼별로 확인한 문서(Context7·공식 문서·GitHub API)과 미확인 항목 |
 
@@ -83,8 +83,8 @@ docs/setup/<claude-code|codex-cli|pi-agent>.md 를 읽고 설정과 동작 확�
 |---|---|
 | `packages/core` | 공통 코어: 채널 HTTP 프로토콜·페어링·속도제한(`channel.ts`), 로컬 서버(`http-server.ts`), Quick Tunnel 관리(`tunnel.ts`), cloudflared 자동 설치(`cloudflared.ts`) |
 | `packages/adapters/claude-code` | Claude Code 플러그인(stdio MCP + `claude/channel`, 훅, 스킬, 세션 힌트) |
-| `packages/adapters/codex-cli` | Codex CLI 어댑터 초안(MCP 폴링 래퍼 + app-server 브리지) |
-| `packages/adapters/pi-agent` | Pi Agent 어댑터 초안(MCP 래퍼 + `pi --mode rpc` 브리지) |
+| `packages/adapters/codex-cli` | Codex CLI 어댑터(MCP 폴링 래퍼 + app-server 브리지) |
+| `packages/adapters/pi-agent` | Pi Agent 어댑터(MCP 래퍼 + `pi --mode rpc` 브리지) |
 | `scripts/build-dist.ts` | 허용목록 배포 번들 생성 + 비밀정보 스캐너(공개 dist 저장소용) |
 
 테스트(Node ≥ 22.18, 의존성 설치는 루트에서 `npm install`): `npm test`

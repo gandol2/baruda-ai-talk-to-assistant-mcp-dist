@@ -37,7 +37,7 @@ powershell -ExecutionPolicy Bypass -File $env:TEMP\ai-talk-dist\install.ps1
 2. `cloudflared` 를 `<홈>/bin/` 에 준비한다 — 이미 있으면 그대로, 없으면 GitHub Releases(cloudflare/cloudflared)에서
    OS/아키텍처에 맞는 공식 파일을 받아 **SHA-256(자산 digest)** 검증 후 설치한다(관리자 권한 불필요).
 3. `bun` 이 있으면 `<홈>/app` 에서 의존성(`@modelcontextprotocol/sdk`, `zod`)을 설치한다.
-4. 아무것도 삭제하지 않는다(`app/` 만 새 번들로 교체).
+4. `app/` 만 새 번들로 교체한다. 업데이트도 같은 명령이다. Windows 에서 열린 세션이 `app/` 을 쓰고 있으면 지우지 않고 덮어쓰므로, 끝나면 에이전트 세션을 다시 시작한다.
 
 오프라인 시험용 개발 옵션: `AI_TALK_BUNDLE_FILE=<tar.gz 경로>` 로 번들 파일을 직접 지정할 수 있다.
 
@@ -56,8 +56,8 @@ pi --version                          # Pi Agent 를 쓸 때
 | 에이전트 | 문서 | 한 줄 요약 |
 |---|---|---|
 | Claude Code | [docs/setup/claude-code.md](docs/setup/claude-code.md) | `claude plugin marketplace add <홈>/app` → `claude plugin install ai-talk@ai-talk-local` → 개발 채널 플래그로 시작 → `/ai-talk:on` |
-| Codex CLI | [docs/setup/codex-cli.md](docs/setup/codex-cli.md) | `~/.codex/config.toml` 에 `[mcp_servers.ai-talk]` 추가(초안, PC 실측 필요) |
-| Pi Agent | [docs/setup/pi-agent.md](docs/setup/pi-agent.md) | `~/.pi/agent/mcp.json` 에 `ai-talk` 항목 추가 또는 `pi mcp add`(초안, PC 실측 필요) |
+| Codex CLI | [docs/setup/codex-cli.md](docs/setup/codex-cli.md) | `~/.codex/config.toml` 에 `[mcp_servers.ai-talk]` 추가. 도구 승인 설정과 `tool_timeout_sec` 포함 |
+| Pi Agent | [docs/setup/pi-agent.md](docs/setup/pi-agent.md) | `~/.pi/agent/mcp.json` 에 `ai-talk` 항목 추가 또는 `pi mcp add` 후 `"timeout": 180` 추가 |
 
 ## 4. 동작 확인
 
@@ -65,12 +65,15 @@ pi --version                          # Pi Agent 를 쓸 때
 - 어시스턴트가 그 주소의 `/guide` 를 읽고 `POST .../pair {code, guide_key}` 로 연결한다(코드 2분·1회용·3번 틀리면 폐기).
 - 문제가 생기면 에이전트의 stderr 로그에 `ai-talk channel:` 줄이 남는다.
 
+- 인터넷 주소는 밖에서 응답하는 것을 확인한 뒤에 나온다(보통 10–30초, 최대 120초).
+
 ## 5. 환경 변수
 
 | 변수 | 기본값 | 설명 |
 |---|---|---|
 | `AI_TALK_HOME` | `~/.ai-talk-to-assistant-mcp` / `%LOCALAPPDATA%\ai-talk-to-assistant-mcp` | 기준 홈(`app/`, `bin/`) |
 | `CLOUDFLARED_PATH` | (없음) | cloudflared 실행 파일 직접 지정 |
+| `AI_TALK_CLOUDFLARED_BINARY` | (없음) | 어댑터가 쓸 cloudflared 실행 파일(다른 설정보다 우선) |
 | `AI_TALK_CLOUDFLARED_AUTO_INSTALL` | `1` | `0` 이면 자동 다운로드 안 함 |
 | `AI_TALK_ALLOW_UNVERIFIED_CLOUDFLARED` | (없음) | `1` 이면 SHA-256 을 못 구해도 설치(권장 안 함) |
 | `AI_TALK_LANG` | 시스템 로캘 | 안내문 언어 `ko` / `en` |

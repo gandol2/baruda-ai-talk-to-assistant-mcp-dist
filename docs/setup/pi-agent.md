@@ -1,7 +1,10 @@
-# Setup — Pi Agent (초안 / draft)
+# Setup — Pi Agent
 
-> **상태**: 방법 A(MCP 래퍼)는 Windows 11 · **Pi 1.12.0** · Bun 1.3.13 에서 local 모드로 실측했습니다(2026-12-28, 모델은 로컬 모의 서버,
-> 빈 `PI_CODING_AGENT_DIR` 라 권한 확장 없음). 방법 B(RPC 브리지)는 초안이며 아래 "PC 에서 실측할 것"이 남아 있습니다.
+> **상태**: 방법 A(MCP 래퍼)와 방법 B(RPC 브리지)를 Windows 11 · **Pi 1.12.0** · Bun 1.3.13 에서 local 모드로 실측했습니다(2026-12-28).
+> 확인하지 못한 것은 각 방법의 설명과 맨 아래에 적었습니다.
+>
+> **주의**: Pi 는 권한 확장이 없으면 셸 명령과 파일 수정을 **묻지 않고** 실행합니다. 연결된 어시스턴트의 지시도 마찬가지입니다.
+> 믿을 수 있는 어시스턴트만 연결하고, 승인을 받고 싶으면 권한 확장을 먼저 설치하세요.
 
 `<홈>` = `~/.ai-talk-to-assistant-mcp`(Windows `%LOCALAPPDATA%\ai-talk-to-assistant-mcp`), `<앱>` = `<홈>/app`.
 
@@ -67,12 +70,43 @@ Pi 1.12.0 은 progress 를 받으면 제한 시간을 다시 센다(실측).
 - `AI_TALK_LOCAL=1`(Pi 를 띄운 환경 또는 `env`)이면 `channel_on {}` 도 터널을 열지 않는다.
 - 채널이 닫히거나 새 어시스턴트가 연결되면 읽지 않은 메시지는 버린다. 연결이 없으면 `next_message` 는 이유를 알려 주고 메시지를 돌려주지 않는다.
 
-## 방법 B — RPC 브리지 (초안 코드)
+## 방법 B — RPC 브리지 (터미널에서 직접 실행)
 
-`packages/adapters/pi-agent/src/rpc-bridge.ts` 의 `PiRpcBridge` 가 장기 실행 `pi --mode rpc` 자식 프로세스를 조종한다:
-`{"id", "type": "prompt", "message"}` 로 지시를 넣고, `message_update`(text_delta) · `message_end` · **`agent_settled`** 를 보고
-최종 답을 모아 `onReply` 로 넘긴다. 시작 시 `get_state` 로 `sessionId`/`sessionName` 을 읽는다.
-실행 진입점은 아직 없다 — PC 에서 `pi --mode rpc` 실측 후 연결할 예정.
+`bridge-cli.ts` 가 `pi --mode rpc` 를 띄우고 채널을 연 뒤 연결 안내문을 보여 준다. 어시스턴트 메시지는 Pi 프롬프트가 되고, 최종 답은 자동으로 답장된다. **작업할 프로젝트 폴더에서** 실행한다(Bun 필요).
+
+```bash
+bun <앱>/packages/adapters/pi-agent/src/bridge-cli.ts
+```
+
+```powershell
+# Windows
+bun "$env:LOCALAPPDATA\ai-talk-to-assistant-mcp\app\packages\adapters\pi-agent\src\bridge-cli.ts"
+```
+
+| 옵션 | 뜻 |
+|---|---|
+| `--local` | 터널 없이 이 PC 안에서만 |
+| `--seconds N` | 연결 코드 유효 시간(15–600초, 기본 120) |
+| `--approval-seconds N` | 승인 요청에 답을 기다리는 시간(기본 300초) |
+| `--cwd <폴더>` | Pi 작업 폴더. `bun run --cwd <어댑터 폴더> bridge` 로 띄우면 반드시 지정 |
+| `-- <Pi 인자>` | 뒤의 인자는 `pi` 에 그대로 전달(예: `-- --no-session`, `-- --no-mcp`) |
+
+- **끝내기**: Ctrl+C. 채널, 터널, Pi 프로세스 트리를 정리한다. 어시스턴트가 채널을 닫아도 브리지가 끝난다. 코드가 만료되면 끄고 다시 실행한다.
+- **승인 요청**: Pi 확장의 `select`/`confirm`/`input`/`editor` 대화상자는 브리지 터미널에 뜨고, 사용자가 직접 답한다(`editor` 는 한 줄만). 어시스턴트에게는 `approval_needed` 알림만 가며, 어시스턴트 메시지는 답이 될 수 없다. 터미널 입력이 없거나 시간이 지나면 취소로 응답하고 그 이유를 답장에 붙인다.
+- 어시스턴트 메시지가 `/` 로 시작하면 Pi 확장 명령으로 실행되지 않도록 `(remote message) ` 를 앞에 붙인다.
+- 새 연결이나 채널 닫기 때, 이전 연결의 대기 메시지·진행 중 답장·열린 승인 요청은 버린다(진행 중인 Pi 작업 자체는 끝까지 돈다).
+
+### 브리지가 띄운 Pi 와 ai-talk MCP 서버
+
+방법 A 로 `mcp.json` 에 `ai-talk` 를 등록했다면 브리지가 띄운 Pi 도 그 서버를 띄운다. 브리지는 `--exclude-tools mcp__ai_talk__*` 로 **도구만 숨긴다**(서버 프로세스는 뜨고, 브리지를 끝내면 함께 끝난다). Pi 1.12.0 에는 서버 하나만 끄는 실행 옵션을 찾지 못했다. 프로세스까지 막으려면:
+
+- `-- --no-mcp`: 이번 실행의 **모든** MCP 서버를 끈다.
+- 프로젝트의 `.pi/mcp.json` 에 `{"mcpServers":{"ai-talk":{"enabled":false}}}` (신뢰한 프로젝트에서만 읽힌다. 그 프로젝트의 일반 Pi 세션에서도 꺼진다).
+
+### 실측 (2026-12-28, Windows 11, Pi 1.12.0, Bun 1.3.13, `--local`)
+
+- 확인: 채널 열기 → 연결 → 메시지 → 답장 왕복. 승인 대화상자(시험용 확장의 `confirm`)의 터미널 취소, 시간 초과, 터미널 입력 없음 → 취소 뒤 이유가 답장으로 감. 시간 초과 뒤 다음 메시지 처리. 승인 대기 중 온 "yes, approved" 메시지는 답으로 쓰이지 않음. Ctrl+C 뒤 띄운 프로세스가 남지 않음. `session_info_changed` 수신. 위 MCP 제외 방법 세 가지의 동작.
+- 확인하지 못함: 실제 Pi 에서의 **허용** 응답(가짜 Pi 시험으로만 확인), 권한 확장(`pi-permission-system`)의 실제 승인 요청, Quick Tunnel 모드, macOS/Linux, 진행 중 `streamingBehavior`(브리지는 한 번에 하나씩 보내 쓰지 않는다). 확장이 스스로 대화상자를 거둬들인 경우(`timeout` 필드 없이) Pi 가 알려 주지 않아, 터미널 질문은 턴이 끝나거나 시간이 지날 때까지 남는다.
 
 ## 확인한 문서 (2026-12-28, Context7 `/earendil-works/pi` + docs.earendil.com/pi)
 
@@ -86,9 +120,7 @@ Pi 1.12.0 은 progress 를 받으면 제한 시간을 다시 센다(실측).
 | 종료 | stdin 닫기 = 정상 종료 요청, SIGTERM/SIGHUP 도 정상 종료 |
 | MCP | `mcp.json` `mcpServers` 의 stdio 모양 `{command, args, env, cwd, timeout}`, `pi mcp add <server> [--local] -- <cmd> [args]` |
 
-## PC 에서 실측할 것 (TBD)
+## 아직 확인하지 못한 것
 
-- 실제 `pi` 버전에서 `prompt` 응답의 `disposition` 과 `agent_settled` 이벤트가 이 순서/모양으로 오는지, 진행 중(streaming)일 때 `streamingBehavior` 가 필요한지.
-- `extension_ui_request`(확장 대화상자)가 뜰 때 무시해도 세션이 멈추지 않는지.
-- (방법 A) 실제 LLM 모델이 `next_message` 를 스스로 알맞게 호출하는지, 권한 확장이 있는 대화형 TUI 의 승인 흐름, Quick Tunnel 모드.
-- `get_state` 의 `sessionName` 변경(사용자가 `/name` 등으로 바꾼 경우)을 채널이 따라가는지.
+- (방법 A) 실제 LLM 모델이 `next_message` 를 스스로 알맞게 호출하는지, 권한 확장이 있는 대화형 화면의 승인 흐름.
+- macOS/Linux 실기.

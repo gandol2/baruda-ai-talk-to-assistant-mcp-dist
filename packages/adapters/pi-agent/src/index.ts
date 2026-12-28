@@ -1,7 +1,7 @@
 export { PiSession, piShortId, sanitizePiProject } from './session.ts'
 export type { PiSessionOptions } from './session.ts'
 export { PiRpcBridge } from './rpc-bridge.ts'
-export type { PiRpcBridgeOptions, PiRpcBridgeStatus } from './rpc-bridge.ts'
+export type { PiDialogAnswer, PiDialogRequest, PiRpcBridgeOptions, PiRpcBridgeStatus } from './rpc-bridge.ts'
 export { channelInboxSink, createChannelMcpServer, formatOpenResult, formatStatus } from './mcp-server.ts'
 export type { ChannelInboundMessage, ChannelMcpOptions, ChannelMcpServer } from './mcp-server.ts'
 export { defaultPiAdapterDir, piMcpConfigPath, piMcpConfigSnippet, piMcpServerEntry } from './config.ts'

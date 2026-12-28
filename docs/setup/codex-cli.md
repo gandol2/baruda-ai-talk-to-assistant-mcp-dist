@@ -1,7 +1,7 @@
 # Setup — Codex CLI
 
 > **상태**: 방법 A(MCP 폴링)는 Windows 11 + Codex CLI 0.147.0 의 `codex exec` 로 local 모드에서 확인했다.
-> 대화형 TUI 의 승인 창은 확인하지 못했다. 방법 B(app-server 브리지)는 실행 진입점이 아직 없다.
+> 대화형 TUI 의 승인 창은 확인하지 못했다. 방법 B(app-server 브리지)는 같은 환경에서 local 모드 왕복·승인 거절·시간 초과·Ctrl+C 를 확인했다.
 
 ## 방법 A — MCP 폴링 래퍼 (기본, `config.toml`)
 
@@ -70,11 +70,46 @@ codex exec -c 'mcp_servers.ai-talk.tools.channel_on.approval_mode="approve"' "ai
 - id: Codex 스레드 id 의 **마지막** 8자리(앞자리는 시각이라 비슷한 시각의 세션끼리 겹친다).
 - 이름: `$CODEX_HOME/session_index.jsonl` 의 스레드 이름. 없으면 프로젝트 이름이 보인다. Codex 내부 파일이라 버전에 따라 달라질 수 있다.
 
-## 방법 B — app-server 푸시 브리지 (초안 코드만 있음)
+## 방법 B — app-server 푸시 브리지
 
-`packages/adapters/codex-cli/src/bridge.ts` 의 `CodexAppServerBridge` 가 `codex app-server` 자식 프로세스를 띄워 JSON-RPC 로 조종한다.
-지시가 오면 `turn/start` 로 사용자 턴을 넣고, `item/agentMessage/delta`·`item/completed`·`turn/completed` 로 최종 답을 모아 `onReply` 로 넘긴다.
-실행 진입점(`server.ts` 같은 CLI)은 아직 제공하지 않는다 — PC 에서 `codex app-server` 실측 후 연결할 예정.
+지시가 도착하면 **바로** Codex 턴이 시작되는 방식이다. 방법 A 와 달리 `config.toml` 을 고치지 않는다.
+**사용자가 직접** 터미널(PowerShell, Windows Terminal 등)에서, Codex 가 일할 폴더에서 실행한다:
+
+```
+bun --no-env-file --config=<앱>/packages/adapters/codex-cli/bunfig.toml <앱>/packages/adapters/codex-cli/src/bridge-cli.ts
+```
+
+채널이 열리고 안내문(주소+코드)이 나온다. `code` 는 새 연결 코드, `status` 는 연결 상태, `q` 또는 Ctrl+C 는 채널·터널·app-server 를 모두 닫는다.
+표준 입력이 터미널이 아니면 실행되지 않는다(Git Bash 의 mintty 포함될 수 있다).
+
+| 옵션 | 뜻 |
+|---|---|
+| `--local` | 터널 없이 이 PC 전용(`AI_TALK_LOCAL=1` 과 같다) |
+| `--seconds <n>` | 연결 코드 유효 시간 |
+| `--cwd <폴더>` | Codex 가 일할 폴더(기본: 현재 폴더) |
+| `--sandbox` | `workspace-write`(기본) 또는 `read-only` |
+| `--approval` | `on-request`(기본) 또는 `untrusted`(안전한 읽기 명령 외에는 모두 묻는다) |
+| `--approval-timeout <초>` | 답이 없으면 거절(기본 120) |
+| `--model`, `--resume <thread id>` | 모델 지정, 기존 스레드 이어 쓰기 |
+
+### 승인
+
+- Codex 가 승인을 요청하면 원격 어시스턴트에게는 `approval_needed` 알림만 가고, **브리지 터미널에서 `y` 를 입력해야** 그 한 건이 허용된다.
+  채널로 온 메시지는 내용이 무엇이든 승인되지 않는다. "계속 허용" 선택지는 없다.
+- `y`/`yes` 가 아닌 입력, 시간 초과, 요청이 필요 없어진 경우는 거절이다.
+- 명령과 변경 내용은 줄이지 않고 모두 보여 준다. 제어 문자(ESC 등)는 `\u{1b}` 같은 글자로 바꿔 보여 준다.
+- 권한 추가 요청(`permissions`)을 허용하면 그 턴이 끝날 때까지 적용된다.
+- 다른 MCP 서버의 승인·입력 요청은 모두 거절한다.
+
+### 브리지가 app-server 에 주는 설정
+
+- `codex mcp list` 에 ai-talk 가 있으면 `-c mcp_servers.<이름>.enabled=false` 로 **그것만** 끈다. 다른 MCP 서버는 그대로 뜬다.
+- `approvals_reviewer = "user"`, 작업 폴더 쓰기 샌드박스의 네트워크 차단.
+- 그 밖의 설정(실행 규칙 `rules`, hooks, MCP 도구의 `approve` 설정 등)은 사용자의 Codex 설정을 그대로 따른다.
+  거기서 미리 허용한 것은 원격 지시에서도 묻지 않고 실행된다.
+
+새 연결이나 채널 닫힘이 생기면 대기 중인 지시를 버리고, 진행 중인 턴을 중단하며, 그 턴의 답과 승인 알림은 보내지 않는다.
+같은 Codex 스레드를 이어 쓰므로 이전 대화 내용은 스레드에 남는다.
 
 ## 확인한 문서 (2026-12-28, Context7 `/openai/codex` + github.com/openai/codex)
 
@@ -95,10 +130,15 @@ codex exec -c 'mcp_servers.ai-talk.tools.channel_on.approval_mode="approve"' "ai
 - 도구 호출의 `_meta` 에 `threadId` 와 `x-codex-turn-metadata` 가 온다. 스레드 이름은 오지 않는다.
 - 위 스니펫을 `-c` 로 준 `codex exec` 에서: 의존성 없는 복사본의 첫 설치, `channel_status`, `channel_on` 취소(기본),
   허용 시 `AI_TALK_LOCAL=1` 의 `channel_on {}` 가 local 주소, `channel_off`. Windows 경로(`/` 구분)도 읽힌다.
+- 브리지(local, Windows 가상 터미널): 메시지→답 왕복, 명령 승인 거절과 시간 초과(파일이 만들어지지 않음), 채널의 `y` 는 승인되지 않음,
+  승인 질문 중 Ctrl+C 로 약 0.2초에 종료되고 `codex.exe` 와 그 자식 프로세스가 남지 않음.
+- app-server: 위 `-c` 로 ai-talk 만 빠지고 다른 MCP 서버는 뜬다. 승인 정책·샌드박스·검토자 값이 지정대로 적용된다.
+- 승인 **허용** 경로는 모의 app-server 시험으로만 확인했다(응답 형식은 `generate-json-schema` 기준).
 
 ## 확인하지 못한 것
 
 - 대화형 TUI 의 승인 창.
 - TUI 에서 이름 붙인 스레드의 이름이 실제 세션에서 표시되는지(파일 형식만 확인, 시험은 만든 파일로 함).
 - macOS·Linux.
-- `codex app-server` 브리지의 `thread/resume`, `thread/name/updated` 실제 수신.
+- 브리지의 `thread/resume`, `thread/name/updated` 실제 수신, 파일 변경 승인의 실제 화면.
+- 브리지의 Quick Tunnel 모드, 콘솔 창을 닫았을 때와 브리지를 강제 종료했을 때의 자식 프로세스(`cloudflared` 포함) 정리.

@@ -1,13 +1,14 @@
 {
   "name": "ai-talk-adapter-pi-agent",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
   "description": "ai-talk Pi Agent adapter draft — Pi RPC bridge (pi --mode rpc) + stdio MCP server (mcp.json), wired to ai-talk-core.",
   "main": "src/index.ts",
   "scripts": {
-    "start": "bun install --no-summary 1>&2 && bun src/server.ts"
+    "start": "bun install --no-summary 1>&2 && bun src/server.ts",
+    "bridge": "bun src/bridge-cli.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0",
