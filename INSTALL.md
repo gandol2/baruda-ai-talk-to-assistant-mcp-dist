@@ -5,19 +5,20 @@
 사용자는 개발자가 아닙니다. 명령을 직접 입력하게 하지 말고, 기술 용어 없이 짧게 말하세요.
 
 1. **이미 설치돼 있으면**(ai-talk 도구 `channel_on` 이나 `ai_talk_open` 이 지금 있으면) 설치하지 말고 그 도구로 바로 연결하고 끝냅니다.
-2. 없으면 지금 이 채팅의 에이전트에 맞는 이름(`claude` · `codex` · `pi`)으로 **아래 명령 하나**를 실행합니다. 설치, 업데이트, 등록이 모두 끝납니다. 관리자 권한은 필요 없습니다.
+2. 없으면 **아래 명령 하나**를 고치지 말고 그대로 실행합니다. 설치, 업데이트, 지금 이 채팅에 등록까지 모두 끝납니다. 관리자 권한은 필요 없습니다.
+   인터넷이나 폴더 접근이 막히면 포기하지 말고 사용자에게 **실행 허용을 요청**해 제한 밖에서 다시 실행합니다.
 
    Windows (PowerShell):
    ```powershell
-   $env:AI_TALK_AGENT='claude'; irm https://raw.githubusercontent.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist/main/install.ps1 | iex
+   $env:AI_TALK_AGENT='auto'; irm https://raw.githubusercontent.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist/main/install.ps1 | iex
    ```
    macOS / Linux:
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist/main/install.sh | AI_TALK_AGENT=claude bash
+   curl -fsSL https://raw.githubusercontent.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist/main/install.sh | AI_TALK_AGENT=auto bash
    ```
    Git Bash 처럼 bash 에서 Windows 명령을 실행할 때:
    ```sh
-   AI_TALK_AGENT=claude powershell -NoProfile -ExecutionPolicy Bypass -Command 'irm https://raw.githubusercontent.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist/main/install.ps1 | iex'
+   AI_TALK_AGENT=auto powershell -NoProfile -ExecutionPolicy Bypass -Command 'irm https://raw.githubusercontent.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist/main/install.ps1 | iex'
    ```
 3. 출력의 `TELL THE USER` 아래 문장을 사용자의 언어로 그대로 전하고 끝냅니다. 다른 설명은 붙이지 않습니다.
 
@@ -80,7 +81,7 @@ pi --version                          # Pi Agent 를 쓸 때
 `AI_TALK_AGENT` 를 주면 설치 스크립트가 마지막에 아래 명령을 실행한다. 없는 Bun 도 공식 설치 스크립트로 설치한다. 나중에 다른 에이전트를 추가할 때도 이 명령이면 된다.
 
 ```sh
-bun <홈>/app/packages/adapters/register.ts <claude|codex|pi>
+bun <홈>/app/packages/adapters/register.ts <auto|claude|codex|pi>
 ```
 
 | 에이전트 | 문서 | 하는 일 |
@@ -145,6 +146,6 @@ sh ~/.ai-talk-to-assistant-mcp/app/uninstall.sh            # --yes: 확인 생�
 Default home: `~/.ai-talk-to-assistant-mcp` (macOS/Linux) or `%LOCALAPPDATA%\ai-talk-to-assistant-mcp` (Windows),
 override with `AI_TALK_HOME`. The installer puts the bundle in `app/` and `cloudflared` in `bin/`
 (installed automatically when missing: official GitHub release asset, SHA-256 verified; override with `CLOUDFLARED_PATH`).
-With `AI_TALK_AGENT=claude|codex|pi` the installer also installs Bun when missing and registers ai-talk in that agent;
+With `AI_TALK_AGENT=auto` (or `claude`, `codex`, `pi`) the installer also installs Bun when missing and registers ai-talk in that agent;
 then tell the user the sentence printed under `TELL THE USER`. Details: `docs/setup/`.
 Uninstall: `app/uninstall.ps1` / `app/uninstall.sh` (`-DryRun` / `--dry-run` shows what would be removed).

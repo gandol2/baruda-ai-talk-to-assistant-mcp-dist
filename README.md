@@ -10,7 +10,7 @@ computer. The assistant hands work to that chat and reads the answers. No sign-u
 Paste this into your Claude Code, Codex or Pi chat:
 
 ```
-Connect my assistant. If the connection feature (ai-talk) is missing, read INSTALL.md at https://github.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist and install it first.
+Connect my assistant. If the connection feature (ai-talk) is missing, read INSTALL.md at https://github.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist and install it first. If something is blocked, ask me to allow it.
 ```
 
 - When you are asked whether something may run, read it and allow it. The only thing you type yourself is the one step the AI tells you at the end.

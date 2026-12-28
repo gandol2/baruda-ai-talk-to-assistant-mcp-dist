@@ -33,7 +33,7 @@ import { ClaudeCodeSession } from './claude-session.ts'
 import { mailFile, removeState, sweep, writeState } from './mailbox.ts'
 
 const NAME = 'ai-talk'
-const VERSION = '0.3.0'
+const VERSION = '0.3.1'
 const log = (s: string): void => {
   process.stderr.write(`${NAME} channel: ${s}\n`)
 }

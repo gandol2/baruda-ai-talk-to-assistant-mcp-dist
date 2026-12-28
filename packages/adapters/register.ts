@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 /**
- * Connects the installed app to one coding agent:  bun <app>/packages/adapters/register.ts <claude|codex|pi>
+ * Connects the installed app to one coding agent:  bun <app>/packages/adapters/register.ts <auto|claude|codex|pi>
+ * "auto" finds the agent this command was started from, so nobody has to pick a name.
  * The installers run it when AI_TALK_AGENT is set, so that one command does everything (dist #23).
  * Safe to run again. Prints, in plain words, the one thing the user does next.
  */
@@ -32,6 +33,53 @@ const run: Run = (command, args) => {
     ? spawnSync(`"${file}" ${args.map(a => `"${a}"`).join(' ')}`, { shell: true, encoding: 'utf8', windowsHide: true, timeout: 120_000 })
     : spawnSync(file, args, { encoding: 'utf8', windowsHide: true, timeout: 120_000 })
   return { ok: result.status === 0, output: `${result.stdout ?? ''}${result.stderr ?? ''}${result.error?.message ?? ''}`.trim() }
+}
+
+interface ProcessRow {
+  pid: number
+  parent: number
+  commandLine: string
+}
+
+/** Which agent does this process belong to, judged by its command line? */
+export function agentOf(commandLine: string): Agent | null {
+  // Only the program and its script count, not the text the agent passed to a shell.
+  const words = (commandLine.match(/"[^"]*"|\S+/g) ?? []).slice(0, 3).map(w => w.replace(/"/g, '').replaceAll('\\', '/').toLowerCase())
+  const program = (words[0] ?? '').split('/').pop()?.replace(/\.exe$/, '') ?? ''
+  if (program === 'claude' || program === 'codex' || program === 'pi') return program
+  if (program !== 'node' && program !== 'bun') return null
+  for (const word of words.slice(1)) {
+    if (/\/claude-code\/|\/bin\/claude$/.test(word)) return 'claude'
+    if (/\/@openai\/codex\/|\/bin\/codex$/.test(word)) return 'codex'
+    if (/\/pi-coding-agent\/|\/bin\/pi$/.test(word)) return 'pi'
+  }
+  return null
+}
+
+/** The nearest agent among the processes that started `pid`; environment marks are the fallback. */
+export function detectAgent(rows: ProcessRow[], pid: number, env: NodeJS.ProcessEnv = {}): Agent | null {
+  const byPid = new Map(rows.map(row => [row.pid, row]))
+  const seen = new Set<number>()
+  for (let at = byPid.get(pid); at && !seen.has(at.pid); at = byPid.get(at.parent)) {
+    seen.add(at.pid)
+    const agent = agentOf(at.commandLine)
+    if (agent) return agent
+  }
+  if (Object.keys(env).some(name => name.startsWith('CODEX_') && name !== 'CODEX_HOME')) return 'codex'
+  if (env.CLAUDECODE) return 'claude'
+  return null
+}
+
+function listProcesses(): ProcessRow[] {
+  const [command, args] =
+    process.platform === 'win32'
+      ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "Get-CimInstance Win32_Process | ForEach-Object { '{0} {1} {2}' -f $_.ProcessId, $_.ParentProcessId, $_.CommandLine }"]]
+      : ['ps', ['-axo', 'pid=,ppid=,args=']]
+  const out = spawnSync(command as string, args as string[], { encoding: 'utf8', windowsHide: true, timeout: 20_000, maxBuffer: 32 << 20 }).stdout ?? ''
+  return out.split(/\r?\n/).flatMap(line => {
+    const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)
+    return m ? [{ pid: Number(m[1]), parent: Number(m[2]), commandLine: m[3] }] : []
+  })
 }
 
 export function register(agent: Agent, appDir: string, exec: Run = run): void {
@@ -69,9 +117,10 @@ export function nextStep(agent: Agent, newWindow: boolean): string {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const agent = String(process.argv[2] ?? '').toLowerCase().replace(/^claude-code$/, 'claude').replace(/^codex-cli$/, 'codex').replace(/^pi-agent$/, 'pi') as Agent
+  const asked = String(process.argv[2] ?? '').toLowerCase()
+  const agent = (asked === 'auto' ? (detectAgent(listProcesses(), process.pid, process.env) ?? '') : asked).replace(/^claude-code$/, 'claude').replace(/^codex-cli$/, 'codex').replace(/^pi-agent$/, 'pi') as Agent
   if (!['claude', 'codex', 'pi'].includes(agent)) {
-    console.error('usage: register.ts <claude|codex|pi>')
+    console.error(asked === 'auto' ? 'ai-talk: could not tell which agent this is. Run the same command again with AI_TALK_AGENT set to claude, codex or pi.' : 'usage: register.ts <auto|claude|codex|pi>')
     process.exit(2)
   }
   try {

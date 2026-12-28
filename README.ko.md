@@ -10,7 +10,7 @@
 Claude Code, Codex, Pi 채팅창에 아래 문장을 그대로 붙여 넣으세요.
 
 ```
-비서 연결해 줘. 연결 기능(ai-talk)이 없으면 https://github.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist 의 INSTALL.md 를 읽고 먼저 설치해 줘.
+비서 연결해 줘. 연결 기능(ai-talk)이 없으면 https://github.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist 의 INSTALL.md 를 읽고 먼저 설치해 줘. 막히는 작업은 나에게 허용을 요청해 줘.
 ```
 
 - 실행해도 되는지 물으면 내용을 보고 허용하세요. 직접 입력할 명령어는 AI 가 마지막에 알려 주는 한 가지뿐입니다.
