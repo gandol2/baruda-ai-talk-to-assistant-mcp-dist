@@ -1,11 +1,11 @@
 ai-talk-to-assistant-mcp — public distribution bundle
 source: https://github.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist
-built: 2026-12-28T07:47:21.320Z
+built: 2026-12-28T15:00:59.758Z
 files: 70
 
-65329466f9fdfdef81dfc65332c2ad2ee068f04c07ec01f113e04e1e96807519      487  .claude-plugin/marketplace.json
-b956a5fd00b52133c89b22bdd4e2aaf6627b40f591aa1857525b47c7a6efd47f    11545  LICENSE
-b96121b413ac81fdebcc9ff065ce4a71d2abacbf13641fa6463149b3ce22139b      728  NOTICE
+dc0b10e2e0410d06092368c625d3437c453cec160dc7c89387f0bcce4a571c39      475  .claude-plugin/marketplace.json
+dfd016a63459229ceb791be757c3bede084fb22303c36b61342db1b8f58cc450    11344  LICENSE
+fd5f96f53d3df83523610a107431a0c269571f8e5064ebc60b2dfcf584d6a430      717  NOTICE
 54158e2a142e274540ffee8b685984e9e0875604675a956481aed53de561c90d     3669  PROTOCOL.md
 28930e72bfe13def6d3aa6c76d9e2bb885eeac80d632462eac4cc567d1162888     3740  README.md
 c2f718be8be043ef8592a5a6020d26d31572544e4829941fd1fec63c2a3d3c6f     5558  README.ko.md
@@ -18,12 +18,12 @@ c7f8179bbd2788f6f4362275653de8a602b8630ac00498b4a4aee7afe482f917     6442  insta
 16ecb23a2eed3bef2ad67ba1c1a1179cb895b2efcc0eef0ce0a3488a05bc4050     5350  docs/setup/claude-code.md
 eca3a15b0cbaf4c8c5f2a83561b23bef9434c777c3bbbbe3c5ec51dd4d014b2d    11500  docs/setup/codex-cli.md
 89de0bf0127026678d45967c55cf4b782f0aee26f68193268a47e65bd066d8f8     7575  docs/setup/pi-agent.md
-7cda4ec786c166a52b2929c26f92ef62f2a705583f8b6982c425bd5ed315e143     5824  docs/sources.md
+d788b089218e2cd073e10be1559b4859d042553b77dacdeaa123d3d202515416     5790  docs/sources.md
 7330f9dca0deed505d15b44dfeef7a1a9c3c29b2cf1807fd5d2c4c104c790dff      534  packages/core/package.json
 cf93f89519ae4243f025c2885cacc1721dd6043600695bc4e8e000f6fab5fd55    40694  packages/core/src/channel.ts
-95a66167745ce9467e34485a16724fa0c8be6e52656025db7c12182652cf038b    17486  packages/core/src/cloudflared.ts
+ebfdaac4bba462e70021d02a116aa065b13b81a6270503840fd1c1596516c10d    17097  packages/core/src/cloudflared.ts
 1728bc7fc2d988dd6e3dca9896ca78d17d09a0f2033312c34121aa6659105668     4436  packages/core/src/http-server.ts
-86ab70f5812abd6cac070337c0aea101e53ea806678f19817c0ede40058d5c28     1905  packages/core/src/inbox.ts
+c1eca3b79dccb8572d828c0d7ce5a64e14043cd150150226ec4660c7f56185ba     1838  packages/core/src/inbox.ts
 70e8d9be5f1deae4e369c6dc6ddc2b64df5b5b49891427b81e5ca560e9d72516     9381  packages/core/src/ready.ts
 ee7d58f468d0a039bacba42019fd148ad951ae492cf59d4d22057be6235281eb     2044  packages/core/src/index.ts
 92f51c8a529eabad6fa3022049f32037e7f3dbc94d32b6ebcf754f789b386105    15708  packages/core/src/tunnel.ts
@@ -35,10 +35,10 @@ ab1f387c8a2c1c397e57e44ab2697ad8c07487ea215ca6c7234edbb39ed40eb3     3742  packa
 b81143350098dc07e5020b645d25926ba8084b352e3f7141306881f0f0e49c68     7238  packages/adapters/register.ts
 4457e0870f82527edfa43e8bd6625c6cbcec5c7fbe9e786c0a61e25c8bb662c4     2348  packages/adapters/update.ts
 7a3424adf3e4cfac257f41fa534b3931231b5927b711449fdd65006b0708ddc8      333  packages/adapters/claude-code/.claude-plugin/plugin.json
-cdd659760720315d266cc1a1e351fa84811be5c37dd5b9b001677b1c49f64c18      173  packages/adapters/claude-code/.mcp.json
+c96a7167b1e1775f6158c39e021d2d146108b6b614d5b21738d6f83ff82f253f      165  packages/adapters/claude-code/.mcp.json
 48c5d304f170d08f78da3b856a9a7316970329e50d7ea26c143a5bac05702b94    17450  packages/adapters/claude-code/server.ts
 1920c9db5c2e899d16c523d690f7153834b751127ff2ae871cfca27e8bc668f3     5099  packages/adapters/claude-code/claude-session.ts
-9842d48a178224db3dd796505017cfc174eda8593fcb983846198d8c45e371a3     2128  packages/adapters/claude-code/session-hint.ts
+68fcba5a3a3b62eb3ab6fc8f973f8aa05a61bf121f3b66088b4fae471a9540f0     2082  packages/adapters/claude-code/session-hint.ts
 07914b92fae62612077ac0d71e2167660afd556a66e7d3edb2a73f56c27eb8ae      642  packages/adapters/claude-code/hooks/approval.ts
 901457b56fc2b3887733fdca095dfe926e4d4106e82a058d1fbf6d90f36a9f7b     7247  packages/adapters/claude-code/hooks/guard.ts
 2ca892869197def8e05d58a6a1a82b03a507844b9e3dd68319ae2adf4302c852     1915  packages/adapters/claude-code/hooks/wait.ts
@@ -70,6 +70,6 @@ a880e49ee112583dd5fc7b3303bde8fb9668ac6a53268fd0774b659e8d9fc25e    11795  packa
 14dea59b15c7c307ce0adf433d7e8089493713b28418319aa64a06009a3de45e      590  packages/adapters/pi-agent/src/index.ts
 b7ec1831ed6d8fe3f3951caa5cf519e779439e3d7bc1bc295c9d86d20e89abdc    11584  packages/adapters/pi-agent/src/mcp-server.ts
 07a87620addaa782389df688cd81cd7dbef54c61a56bb581200e3d2683c520b7    23688  packages/adapters/pi-agent/src/rpc-bridge.ts
-8778e01777d0401b3e5564d24fac2c15e62aab05747f1d9a16847cf44304462f     2604  packages/adapters/pi-agent/src/server.ts
+24e0c26054c05b054e93bf97625fa7c98d90c3d555bfadb8707a61be674e0b4c     2536  packages/adapters/pi-agent/src/server.ts
 342d03751104d9aab127b100d6d787629364d1c4efdf54eb1590a19d515e5691     3829  packages/adapters/pi-agent/src/session.ts
 55c152dd8dc14410b15f6e1c2269ff782bfce50a290498da99039e9fe1cfa542       99  .gitignore
