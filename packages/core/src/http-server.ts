@@ -6,6 +6,7 @@
 import { createServer } from 'node:http'
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { HINTS } from './channel.ts'
 import type { Channel } from './channel.ts'
 import type { CoreRequest, CoreResponse } from './types.ts'
 
@@ -99,7 +100,7 @@ export class ChannelHttpServer {
     } catch {
       if (!res.headersSent) {
         res.writeHead(500, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
-        res.end(JSON.stringify({ error: 'internal error', retry: false }))
+        res.end(JSON.stringify({ error: 'internal error', retry: false, hint: HINTS.internal }))
       } else if (!res.writableEnded) {
         res.end()
       }

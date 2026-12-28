@@ -52,6 +52,10 @@ docs/setup/<claude-code|codex-cli|pi-agent>.md 를 읽고 설정과 동작 확�
 ## 매번 쓰는 순서
 
 1. 코딩 에이전트 세션에서 채널을 엽니다 — Claude Code는 `/ai-talk:on` (Codex/Pi는 설정 문서의 도구 호출 안내).
+   Claude Code 는 아래처럼 시작한 대화형 세션(`-p` 아님)에서만 메시지를 받습니다.
+   ```sh
+   claude --dangerously-load-development-channels plugin:ai-talk@ai-talk-local
+   ```
 2. 나온 안내문(주소 + 4자리 코드, 2분·1회용)을 어시스턴트에게 붙여넣습니다.
 3. 작업이 끝나면 `/ai-talk:off` 로 닫습니다(어시스턴트에게 연결 해제를 시켜도 됩니다).
 
@@ -60,7 +64,7 @@ docs/setup/<claude-code|codex-cli|pi-agent>.md 를 읽고 설정과 동작 확�
 - 계정 없는 `trycloudflare.com` 주소라 **채널을 열 때마다 주소가 바뀌고, 열려 있는 동안만** 유효합니다.
 - 긴 대기는 SSE가 아니라 HTTP 롱폴링(`/events?wait=25`)이고, cloudflared는 청크/무 Content-Length 응답을 버퍼링 없이 흘려보냅니다(확인된 소스: `connection.go` shouldFlush).
 - 텍스트만 오갑니다(파일·이미지 없음). 업타임 보장이 없고 연결이 1개(ha-connections:1)입니다.
-- 보안: 사용자가 열기 전까지 닫힘 · 4자리 1회용 코드(3번 틀리면 폐기) · 토큰은 메모리에만 · 어시스턴트는 도구 승인/`git push`/PR 생성/채널 열기를 할 수 없음(Claude Code 훅이 차단).
+- 보안: 사용자가 열기 전까지 닫힘 · 4자리 1회용 코드(3번 틀리면 폐기) · 토큰은 메모리에만 · 어시스턴트는 도구 승인·채널 열기를 할 수 없음. Claude Code 에서는 채널이 시작한 턴의 흔한 게시 명령(`git push`, PR·릴리스·저장소 생성, GitHub API 쓰기, 패키지 게시)을 훅이 막고, 이슈·댓글 게시는 사용자에게 확인합니다. 흔한 명령을 막는 보조 수단이며([범위](docs/setup/claude-code.md)) 최종 방어는 Claude Code 의 권한 승인입니다.
 
 ## 문서
 

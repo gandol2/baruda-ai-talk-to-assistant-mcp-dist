@@ -5,18 +5,26 @@
  * packages/coding-agent/docs/rpc-commands.md):
  *   { sessionId, sessionName?, sessionFile, model?, thinkingLevel, isStreaming, isCompacting, … }
  * `sessionName` is the display name set with `set_session_name` (omitted when unset) and
- * `sessionId` identifies the session. The channel shows the first 8 alphanumerics of sessionId.
+ * `sessionId` identifies the session. The channel shows the LAST 8 alphanumerics of sessionId:
+ * it is a time-ordered UUID, so sessions started close together share the leading digits.
+ *
+ * As an MCP server Pi (measured on 1.12.0) passes no session id or name; it only answers
+ * `roots/list` with the session working folder. So the MCP adapter takes the project name from
+ * roots and uses a random id. PI_SESSION_ID is deliberately not read: Pi sets it for its shell
+ * tool only, so a value seen here belongs to an outer Pi that launched this one.
  */
 
 import { randomBytes } from 'node:crypto'
 import { basename } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { SessionIdentity } from '../../../core/src/index.ts'
 
 export function sanitizePiProject(dir: string): string {
   return (
     basename(dir)
       .toLowerCase()
-      .replace(/[^a-z0-9_-]/g, '-')
+      .normalize('NFC')
+      .replace(/[^\p{L}\p{N}_-]/gu, '-')
       .replace(/^-+|-+$/g, '') || 'session'
   )
 }
@@ -24,7 +32,7 @@ export function sanitizePiProject(dir: string): string {
 export function piShortId(value: string): string {
   const cleaned = value.toLowerCase().replace(/[^a-z0-9]/g, '')
   if (!cleaned) return randomBytes(4).toString('hex')
-  return cleaned.slice(0, 8).padEnd(8, '0')
+  return cleaned.slice(-8).padStart(8, '0')
 }
 
 export interface PiSessionOptions {
@@ -37,19 +45,36 @@ export interface PiSessionOptions {
 
 export class PiSession implements SessionIdentity {
   readonly agent = 'pi-agent'
-  readonly project: string
 
+  private projectValue: string
+  private readonly explicitProject: boolean
   private sessionIdValue: string | null
   private shortId: string
   private sessionName: string
 
   constructor(options: PiSessionOptions = {}) {
     const env = options.env ?? process.env
-    this.project = options.project ?? (env.AI_TALK_PROJECT || sanitizePiProject(options.cwd ?? process.cwd()))
-    const id = options.sessionId ?? env.AI_TALK_SESSION_ID ?? env.PI_SESSION_ID ?? ''
+    const explicit = options.project ?? env.AI_TALK_PROJECT
+    this.explicitProject = !!explicit
+    this.projectValue = explicit || sanitizePiProject(options.cwd ?? process.cwd())
+    const id = options.sessionId ?? env.AI_TALK_SESSION_ID ?? ''
     this.sessionIdValue = id || null
     this.shortId = id ? piShortId(id) : randomBytes(4).toString('hex')
-    this.sessionName = String(options.name ?? env.AI_TALK_SESSION_NAME ?? env.PI_SESSION_NAME ?? '').slice(0, 120)
+    this.sessionName = String(options.name ?? env.AI_TALK_SESSION_NAME ?? '').slice(0, 120)
+  }
+
+  get project(): string {
+    return this.projectValue
+  }
+
+  /** Take the project name from MCP `roots/list` (the Pi session folder). An explicit project wins. */
+  adoptRoots(roots: readonly { uri?: unknown }[]): void {
+    if (this.explicitProject) return
+    const uri = roots.find(r => typeof r?.uri === 'string' && r.uri.startsWith('file:'))?.uri
+    if (typeof uri !== 'string') return
+    try {
+      this.projectValue = sanitizePiProject(fileURLToPath(uri))
+    } catch {}
   }
 
   id(): string {

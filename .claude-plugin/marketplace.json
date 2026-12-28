@@ -1,5 +1,6 @@
 {
   "name": "ai-talk-local",
+  "description": "ai-talk: a channel you open and close so a remote AI assistant can work with your Claude Code session.",
   "owner": { "name": "gandol2" },
   "plugins": [
     {

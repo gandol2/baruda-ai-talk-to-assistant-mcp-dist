@@ -35,7 +35,7 @@ import {
 import { ClaudeCodeSession } from './claude-session.ts'
 
 const NAME = 'ai-talk'
-const VERSION = '0.1.0'
+const VERSION = '0.1.1'
 const log = (s: string): void => {
   process.stderr.write(`${NAME} channel: ${s}\n`)
 }
@@ -44,6 +44,18 @@ const env = process.env
 const LANG = detectLang(env.AI_TALK_LANG ?? env.REMOTE_ASSISTANT_LANG)
 
 const session = new ClaudeCodeSession({ log })
+
+// 채널이 등록되지 않은 세션(-p, 개발 채널 플래그 없음)은 메시지를 조용히 버린다. 어시스턴트가 연결된 뒤
+// 이 세션이 살아 있다는 신호(ai-talk 도구 호출, permission_request)를 코어에 알리고, 한동안 없으면 코어가 안내를 보낸다.
+const START_COMMAND = 'claude --dangerously-load-development-channels plugin:ai-talk@ai-talk-local'
+const SILENT_NOTICE = {
+  afterMs: 90_000,
+  text:
+    LANG === 'ko'
+      ? `세션에서 아직 반응이 없습니다. 작업 중일 수도 있지만, 채널이 등록되지 않은 세션이면 메시지가 전달되지 않습니다. 대화형 세션을 "${START_COMMAND}" 로 시작했는지 사용자에게 확인해 주세요(-p 는 지원하지 않음).`
+      : `The session has not reacted yet. It may still be working, but a session without the channel registered never receives messages. Ask the user whether it is an interactive session started with "${START_COMMAND}" (-p is not supported).`,
+}
+let paired = false
 
 const mcp = new Server(
   { name: NAME, version: VERSION },
@@ -84,12 +96,14 @@ const tunnel = new QuickTunnel(tunnelOptions)
 
 const sink = {
   async deliverMessage(content: string, meta: InboundMeta): Promise<void> {
+    paired = true
     await mcp.notification({
       method: 'notifications/claude/channel',
       params: { content, meta },
     })
   },
   async notifyStatus(event: StatusEvent, content: string): Promise<void> {
+    if (event === 'connected') paired = true
     await mcp.notification({
       method: 'notifications/claude/channel',
       params: { content, meta: { kind: 'status', event, ts: new Date().toISOString() } },
@@ -98,7 +112,7 @@ const sink = {
 }
 
 const requestedPort = Number(env.AI_TALK_PORT ?? env.REMOTE_ASSISTANT_PORT ?? 0) || 0
-const channel = new Channel({
+const channelOptions = {
   session,
   sink,
   tunnel,
@@ -106,7 +120,13 @@ const channel = new Channel({
   maxWaitSeconds: Number(env.AI_TALK_MAX_WAIT ?? env.REMOTE_ASSISTANT_MAX_WAIT ?? 25),
   lang: LANG,
   log,
-})
+  silentNotice: SILENT_NOTICE,
+}
+const channel = new Channel(channelOptions)
+/** 코어에 markSessionActive 가 있을 때만 부른다. */
+function markActive(): void {
+  if (paired && channel.isOpen) (channel as { markSessionActive?: () => void }).markSessionActive?.()
+}
 const httpServer = new ChannelHttpServer(channel, { host: '127.0.0.1', port: requestedPort })
 
 // 승인 요청 → 어시스턴트에게 "사용자에게 승인을 요청하라"는 알림만. 응답 경로 없음.
@@ -116,6 +136,7 @@ mcp.setNotificationHandler(
     params: z.object({ request_id: z.string(), tool_name: z.string(), description: z.string(), input_preview: z.string() }),
   }),
   async ({ params }) => {
+    markActive()
     channel.emitApprovalNeeded({ tool_name: params.tool_name, description: params.description })
   },
 )
@@ -176,6 +197,7 @@ const sessionLine = (s: { name: string; id: string; project: string }): string =
 mcp.setRequestHandler(CallToolRequestSchema, async req => {
   const args = (req.params.arguments ?? {}) as Record<string, unknown>
   try {
+    markActive()
     switch (req.params.name) {
       case 'reply': {
         const body = String(args.text ?? '')
@@ -201,7 +223,6 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
             true,
           )
         }
-        log(`채널 열림: ${opened.address}`)
         return text(
           [
             sessionLine(opened.session),
@@ -211,20 +232,22 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
             opened.local
               ? 'Scope: this PC only (no tunnel)'
               : 'Scope: Cloudflare Quick Tunnel is on — this address is reachable from the internet until the channel closes',
+            `Receiving messages requires an interactive session started with: ${START_COMMAND} (-p is not supported)`,
             ...(opened.warning ? ['Warning: an assistant is already connected. When the new code is used, the current connection is cut.'] : []),
             '',
             'INVITE — the user pastes this to their assistant:',
             opened.invite,
           ].join('\n') +
             forClaude(
-              'Show: one line that the channel is open for this session (its name) and whether it is reachable from the internet or this PC only; then the INVITE text above, verbatim, in one fenced code block so the user can copy it (do not translate, shorten or reformat it; it contains the address and the code); then one line: close it with /ai-talk:off. If there is a Warning line, add it as one line.',
+              'Show: one line that the channel is open for this session (its name) and whether it is reachable from the internet or this PC only; then the INVITE text above, verbatim, in one fenced code block so the user can copy it (do not translate, shorten or reformat it; it contains the address and the code); then one line: messages only arrive in an interactive session started with the command on the "Receiving messages" line (quote the command exactly); then one line: close it with /ai-talk:off. If there is a Warning line, add it as one line.',
             ),
         )
       }
       case 'channel_off': {
         const was = channel.isOpen
         await channel.closeChannel('user_closed')
-        log('채널 닫힘')
+        paired = false
+        if (was) log('채널 닫힘')
         return text(
           (was ? 'Channel closed. The session token is revoked and the tunnel is off.' : 'The channel was already closed.') +
             forClaude('Tell the user this result in one line.'),

@@ -35,7 +35,10 @@ try {
   }
   $extract = Join-Path $Tmp 'extract'
   New-Item -ItemType Directory -Force -Path $extract | Out-Null
-  & tar.exe -xzf $bundle -C $extract
+  # Windows' own tar: a GNU tar found first on PATH (Git Bash) reads C: as a remote host.
+  $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
+  if (-not (Test-Path $tar)) { $tar = 'tar.exe' }
+  & $tar -xzf $bundle -C $extract
   if ($LASTEXITCODE -ne 0) { throw 'could not extract bundle (tar.exe failed)' }
   $src = Get-ChildItem -Path $extract -Directory | Select-Object -First 1
   if (-not $src -or -not (Test-Path (Join-Path $src.FullName 'packages\core\src\channel.ts'))) {
@@ -80,12 +83,22 @@ try {
   # 3) dependencies (best effort when bun exists)
   if (Get-Command bun -ErrorAction SilentlyContinue) {
     Push-Location $AppDir
+    $previousPreference = $ErrorActionPreference
     try {
-      & bun install --no-summary 2>$null | Out-Null
-      if ($LASTEXITCODE -ne 0) { Write-Host 'ai-talk: bun install failed; it will retry on first channel open' }
+      # bun writes progress to stderr; with 'Stop', Windows PowerShell 5.1 would treat that as an error.
+      $ErrorActionPreference = 'Continue'
+      $global:LASTEXITCODE = $null
+      $depsOutput = @(& bun install --no-summary 2>&1 | ForEach-Object { "$_" })
+      if ($LASTEXITCODE -eq 0) {
+        Write-Host 'ai-talk: dependencies installed'
+      } else {
+        Write-Host "ai-talk: bun install failed (exit $LASTEXITCODE); it will retry on first channel open. Output:"
+        $depsOutput | ForEach-Object { Write-Host "  $_" }
+      }
     } catch {
-      Write-Host 'ai-talk: bun install failed; it will retry on first channel open'
+      Write-Host "ai-talk: bun install failed; it will retry on first channel open. $($_.Exception.Message)"
     } finally {
+      $ErrorActionPreference = $previousPreference
       Pop-Location
     }
   } else {

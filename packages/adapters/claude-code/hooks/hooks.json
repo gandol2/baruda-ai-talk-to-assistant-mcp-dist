@@ -2,7 +2,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell|mcp__.*ai-talk.*",
+        "matcher": "Bash|PowerShell|Monitor|mcp__.*ai-talk.*",
         "hooks": [
           { "type": "command", "command": "bun \"${CLAUDE_PLUGIN_ROOT}/hooks/guard.ts\"" }
         ]

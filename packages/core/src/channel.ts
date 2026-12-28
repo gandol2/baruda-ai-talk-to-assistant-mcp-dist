@@ -21,6 +21,8 @@ import { randomBytes as nodeRandomBytes, randomInt as nodeRandomInt, timingSafeE
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createTunnelVerifier, PROBE_HEADER } from './ready.ts'
+import type { TunnelProgress, TunnelProgressStage, TunnelVerifier } from './ready.ts'
 import type {
   ClosedNotice,
   CloseReason,
@@ -47,6 +49,13 @@ export const DEFAULT_MAX_CODE_SECONDS = 600
 export const DEFAULT_CODE_SECONDS = 120
 export const DEFAULT_CLOSE_GRACE_MS = 400
 
+const ROUTES = new Set(['guide', 'pair', 'message', 'events', 'session', 'close'])
+/** How long openChannel waits for the public address to answer (cloudflared start included). */
+export const DEFAULT_TUNNEL_TIMEOUT_MS = 120_000
+/** Message ids remembered for duplicate detection (oldest forgotten first). */
+export const DEFAULT_SEEN_LIMIT = 1000
+export const DEFAULT_SILENT_NOTICE_MS = 90_000
+
 /** Fixed, request-independent hints. They only ever ask the assistant to stop, wait, retry once, or ask the user. */
 export const HINTS = {
   guideNeedsToken:
@@ -62,7 +71,15 @@ export const HINTS = {
   pollThrottled:
     'Too many /events requests. Poll only while waiting for an answer, using the wait parameter. Wait until retry_after seconds have passed, then retry once.',
   notFound:
-    'Unknown path. This channel only has /guide, /pair, /message, /events, /session and /close. Do not retry this request.',
+    'Unknown path. This channel only has /guide, /pair, /message, /events, /session and /close, below the full address you were given. Do not retry this request. If the path was copied correctly, the address is old: ask the user for a new invite.',
+  forbidden: 'Requests with an Origin header (from a browser page) are refused. Send the request without it. Do not retry it unchanged.',
+  noCode:
+    'No connection code is active: it was already used, voided or replaced. Do not retry. Ask the user to open the channel again and give you the new invite.',
+  pairExpired: 'The connection code has expired. Do not retry. Ask the user to open the channel again and give you the new invite.',
+  guideKey: 'Read the whole guide, then send the request once more with the guide_key found at the end of it.',
+  badJson: 'The request body must be valid JSON. Correct it and send it once more.',
+  textRequired: 'Send a non-empty "text" field and try once more.',
+  internal: 'The channel could not process the request. Do not retry it unchanged; tell the user.',
   notDelivered:
     'The session did not accept the message. Retry once after a few seconds with the same id. If it fails again, stop and tell the user.',
 } as const
@@ -107,8 +124,21 @@ export interface ChannelOptions {
   lang?: 'ko' | 'en'
   /** Protocol guide template. Default: PROTOCOL.md at the repository root. */
   protocolText?: string
+  /** true → every open is local (no tunnel). Default: AI_TALK_LOCAL=1. */
+  forceLocal?: boolean
   /** How long closeChannel waits for a closed notice to flush to waiting /events requests. */
   closeGraceMs?: number
+  /** Checks that the public tunnel address answers. Default: createTunnelVerifier(). */
+  verifyTunnel?: TunnelVerifier
+  /** Overall limit for opening a tunnel. Default 120_000 ms. */
+  tunnelTimeoutMs?: number
+  /** Message ids remembered for duplicate detection. Default 1000. */
+  seenLimit?: number
+  /**
+   * Set only by adapters whose instructions can get lost without an error. When the session shows no
+   * activity for afterMs after the first message of a connection, /events gets one `notice` event.
+   */
+  silentNotice?: { afterMs: number; text: string }
   now?: () => number
   randomBytes?: (n: number) => Buffer
   randomInt?: (max: number) => number
@@ -119,6 +149,10 @@ export interface OpenChannelOptions {
   seconds?: number
   /** true → no tunnel; address is http://127.0.0.1:<port>/<slug> (this PC only). */
   local?: boolean
+  /** Overrides ChannelOptions.tunnelTimeoutMs for this open. */
+  tunnelTimeoutMs?: number
+  /** Called when the tunnel setup moves to another step. Errors thrown by it are ignored. */
+  onProgress?: (progress: TunnelProgress) => void
 }
 
 export type OpenChannelResult =
@@ -139,6 +173,8 @@ export type OpenChannelResult =
 
 export interface ChannelStatus {
   open: boolean
+  /** true while openChannel is still setting up the address. closeChannel cancels it. */
+  opening: boolean
   session: SessionInfo
   address: string
   connected: boolean
@@ -146,6 +182,25 @@ export interface ChannelStatus {
   code: { code: string; secondsLeft: number } | null
   tunnel: TunnelStatus | null
 }
+
+interface PendingOpen {
+  local: boolean
+  controller: AbortController
+  listeners: Set<(progress: TunnelProgress) => void>
+  result: Promise<OpenChannelResult>
+}
+
+/** Reject as soon as the signal aborts, without waiting for the work itself to notice. */
+function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => reject(signal.reason)
+    if (signal.aborted) onAbort()
+    else signal.addEventListener('abort', onAbort, { once: true })
+    void work.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort))
+  })
+}
+
+const LOCAL_ADDRESS_RE = /^http:\/\/(127\.0\.0\.1|localhost)[:/]/
 
 function sameSecret(x: string, y: string): boolean {
   const a = Buffer.from(x)
@@ -187,6 +242,11 @@ export class Channel {
   private readonly maxCodeSeconds: number
   private readonly defaultCodeSeconds: number
   private readonly closeGraceMs: number
+  private readonly forceLocal: boolean
+  private readonly verifyTunnel: TunnelVerifier
+  private readonly tunnelTimeoutMs: number
+  private readonly seenLimit: number
+  private readonly silentNotice: { afterMs: number; text: string } | null
   private readonly nowFn: () => number
   private readonly randomBytesFn: (n: number) => Buffer
   private readonly randomIntFn: (max: number) => number
@@ -208,6 +268,15 @@ export class Channel {
   private closedNotice: ClosedNotice | null = null
   private seen = new Set<string>()
 
+  private pending: PendingOpen | null = null
+  private closing: Promise<void> | null = null
+  private probe: { slug: string; nonce: string } | null = null
+  /** Slug of the previous address, kept only to tell its assistant that the channel closed. */
+  private lastSlug = ''
+  private silentTimer: ReturnType<typeof setTimeout> | null = null
+  /** The session showed activity, or the notice was sent: nothing more for this connection. */
+  private silentDone = false
+
   private failWindow = 0
   private fails = 0
   private pollWindow = 0
@@ -226,6 +295,11 @@ export class Channel {
     this.maxCodeSeconds = options.maxCodeSeconds ?? DEFAULT_MAX_CODE_SECONDS
     this.defaultCodeSeconds = options.defaultCodeSeconds ?? DEFAULT_CODE_SECONDS
     this.closeGraceMs = options.closeGraceMs ?? DEFAULT_CLOSE_GRACE_MS
+    this.forceLocal = options.forceLocal ?? process.env.AI_TALK_LOCAL === '1'
+    this.verifyTunnel = options.verifyTunnel ?? createTunnelVerifier()
+    this.tunnelTimeoutMs = options.tunnelTimeoutMs ?? DEFAULT_TUNNEL_TIMEOUT_MS
+    this.seenLimit = Math.max(1, options.seenLimit ?? DEFAULT_SEEN_LIMIT)
+    this.silentNotice = options.silentNotice ?? null
     this.lang = options.lang ?? detectLang(process.env.AI_TALK_LANG ?? process.env.REMOTE_ASSISTANT_LANG)
     this.protocolText = options.protocolText ?? null
     this.nowFn = options.now ?? (() => Date.now())
@@ -281,7 +355,10 @@ export class Channel {
 
   protocolDoc(): string {
     if (this.protocolText === null) this.protocolText = loadProtocolDoc()
+    // PROTOCOL.md carries one "About this address" text per mode between <!-- tunnel --> / <!-- local -->.
+    const mode = LOCAL_ADDRESS_RE.test(this.address) ? 'local' : 'tunnel'
     return this.protocolText
+      .replace(/<!-- (tunnel|local) -->\r?\n([\s\S]*?)<!-- \/\1 -->\r?\n?/g, (_all, kind: string, body: string) => (kind === mode ? body : ''))
       .replaceAll('{address}', this.address)
       .replaceAll('{guide_key}', this.guideKey)
       .replaceAll('{max_wait}', String(this.maxWait))
@@ -304,12 +381,14 @@ export class Channel {
 
   /** Session answered. Returns the event seq, or null when the channel is closed / no assistant connected. */
   emitReply(text: string, replyTo?: string): number | null {
+    this.markSessionActive()
     if (!this.open || !this.key) return null
     return this.emit({ type: 'reply', text, ...(replyTo ? { reply_to: replyTo } : {}) })
   }
 
   /** A tool call is waiting for the user's approval. Notification only — there is no approval path back. */
   emitApprovalNeeded(payload: { tool_name: string; description: string }): number | null {
+    this.markSessionActive()
     if (!this.open || !this.key) return null
     return this.emit({
       type: 'approval_needed',
@@ -317,6 +396,34 @@ export class Channel {
       description: payload.description,
       how: 'A tool call is waiting for approval. Ask the user to approve it in their coding agent session (terminal or mobile). You cannot approve it.',
     })
+  }
+
+  /**
+   * The session did something, so it is receiving the channel. Cancels a waiting silent notice.
+   * Activity before the first message of a connection says nothing about delivery and is ignored.
+   */
+  markSessionActive(): void {
+    if (!this.silentTimer) return
+    this.clearSilentTimer()
+    this.silentDone = true
+  }
+
+  private clearSilentTimer(): void {
+    if (this.silentTimer) clearTimeout(this.silentTimer)
+    this.silentTimer = null
+  }
+
+  /** Returns true when this call started the timer. */
+  private armSilentNotice(): boolean {
+    const notice = this.silentNotice
+    if (!notice || this.silentDone || this.silentTimer) return false
+    this.silentTimer = setTimeout(() => {
+      this.silentTimer = null
+      this.silentDone = true
+      if (this.open && this.key) this.emit({ type: 'notice', code: 'session_silent', text: notice.text })
+    }, notice.afterMs)
+    this.silentTimer.unref?.()
+    return true
   }
 
   private async notifyStatus(event: StatusEvent, content: string): Promise<void> {
@@ -328,51 +435,56 @@ export class Channel {
   }
 
   // ── opening / closing
+  /**
+   * Open the channel (or issue a new code on the open one). A non-local open returns only after the
+   * public address was seen answering; the code and its expiry start then. While that is going on
+   * the channel is closed to everyone. A second call in the same mode joins the running one.
+   */
   async openChannel(options: OpenChannelOptions = {}): Promise<OpenChannelResult> {
     const seconds = Math.max(
       this.minCodeSeconds,
       Math.min(this.maxCodeSeconds, Math.round(Number(options.seconds ?? this.defaultCodeSeconds)) || this.defaultCodeSeconds),
     )
-    const local = options.local === true
+    const local = options.local === true || this.forceLocal
 
     const switched = this.session.refresh ? this.session.refresh() : false
-    if (switched && this.key) {
-      this.key = ''
-      this.outbox = []
-      this.wakeWaiters()
-    }
+    if (switched && this.key) this.dropConnection()
 
-    const hadAddress = !!this.address
-    const wasLocal = this.address.startsWith('http://127.0.0.1') || this.address.startsWith('http://localhost')
-    const reusedAddress = this.open && !!this.slug && wasLocal === local && !switched
-    if (!reusedAddress) {
-      if (this.tunnel) await this.tunnel.stop()
-      this.slug = `${this.session.id()}-${this.randomBytesFn(8).toString('hex')}`
-      if (local) {
-        this.address = `http://127.0.0.1:${this.port}/${this.slug}`
-      } else {
-        if (!this.tunnel) {
-          this.slug = ''
-          this.address = ''
-          return {
-            ok: false,
-            stage: 'tunnel',
-            error: 'No tunnel is configured for internet access. Use local mode (this PC only) or configure a tunnel.',
-            detail: '',
-          }
+    while (this.closing || this.pending) {
+      if (this.closing) {
+        await this.closing
+      } else if (this.pending) {
+        if (this.pending.local === local && !switched) {
+          if (options.onProgress) this.pending.listeners.add(options.onProgress)
+          return this.pending.result
         }
-        try {
-          const started = await this.tunnel.start(this.port)
-          this.address = `${started.url.replace(/\/+$/, '')}/${this.slug}`
-        } catch (err) {
-          const detail = err instanceof Error ? err.message : String(err)
-          this.slug = ''
-          this.address = ''
-          return { ok: false, stage: 'tunnel', error: 'Could not open the channel — the tunnel failed.', detail }
-        }
+        await this.cancelPending('a newer open request replaced this one')
       }
     }
 
+    // A dead tunnel leaves a dead address: open a new one instead of handing it out again.
+    const reusedAddress =
+      this.open &&
+      !!this.slug &&
+      LOCAL_ADDRESS_RE.test(this.address) === local &&
+      !switched &&
+      (local || this.tunnel?.status().state !== 'failed')
+    if (reusedAddress) return this.issueCode(seconds, local, true)
+
+    const pending: PendingOpen = {
+      local,
+      controller: new AbortController(),
+      listeners: new Set(options.onProgress ? [options.onProgress] : []),
+      result: undefined as unknown as Promise<OpenChannelResult>,
+    }
+    this.pending = pending
+    pending.result = this.openNewAddress(pending, seconds, options.tunnelTimeoutMs ?? this.tunnelTimeoutMs).finally(() => {
+      if (this.pending === pending) this.pending = null
+    })
+    return pending.result
+  }
+
+  private issueCode(seconds: number, local: boolean, reusedAddress: boolean): OpenChannelResult {
     this.guideKey = this.randomBytesFn(4).toString('hex')
     const code = String(this.randomIntFn(10000)).padStart(4, '0')
     this.pairing = { code, expiresAt: this.nowFn() + seconds * 1000, tries: 0 }
@@ -389,22 +501,149 @@ export class Channel {
       local,
       invite: this.invite(this.address, code, seconds),
       warning: !!this.key,
-      reusedAddress: reusedAddress && hadAddress,
+      reusedAddress,
     }
+  }
+
+  private async openNewAddress(pending: PendingOpen, seconds: number, timeoutMs: number): Promise<OpenChannelResult> {
+    const { local, controller } = pending
+    const { signal } = controller
+    const startedAt = Date.now()
+    let lastMessage = ''
+    const progress = (stage: TunnelProgressStage, message: string): void => {
+      if (message === lastMessage || signal.aborted) return
+      lastMessage = message
+      const row: TunnelProgress = { stage, message, elapsedMs: Date.now() - startedAt }
+      this.log(`tunnel: ${message} (${Math.round(row.elapsedMs / 1000)} s)`)
+      for (const listener of pending.listeners) {
+        try {
+          listener(row)
+        } catch {}
+      }
+    }
+
+    // Nothing can pair until the new address is ready.
+    this.open = false
+    this.pairing = null
+    this.forgetAddress()
+
+    let timer: ReturnType<typeof setTimeout> | null = null
+    try {
+      if (this.tunnel) await this.tunnel.stop()
+      signal.throwIfAborted()
+      const slug = `${this.session.id()}-${this.randomBytesFn(8).toString('hex')}`
+      let base: string
+      if (local) {
+        base = `http://127.0.0.1:${this.port}`
+      } else {
+        const tunnel = this.tunnel
+        if (!tunnel) {
+          this.dropConnection()
+          return {
+            ok: false,
+            stage: 'tunnel',
+            error: 'No tunnel is configured for internet access. Use local mode (this PC only) or configure a tunnel.',
+            detail: '',
+          }
+        }
+        timer = setTimeout(() => controller.abort(new Error(`not reachable within ${Math.round(timeoutMs / 1000)} s`)), timeoutMs)
+        progress('starting', 'starting the tunnel')
+        const starting = tunnel.start(this.port)
+        // A tunnel that comes up after we gave up must not stay on.
+        starting.then(
+          () => {
+            if (signal.aborted && !this.pending && !this.open) void tunnel.stop()
+          },
+          () => {},
+        )
+        const started = await abortable(starting, signal)
+        base = started.url.replace(/\/+$/, '')
+        this.probe = { slug, nonce: this.randomBytesFn(16).toString('hex') }
+        await abortable(
+          this.verifyTunnel({
+            url: base,
+            probePath: `/${slug}/guide`,
+            nonce: this.probe.nonce,
+            signal,
+            isAlive: () => tunnel.status().state !== 'failed',
+            progress,
+          }),
+          signal,
+        )
+      }
+      signal.throwIfAborted()
+      this.slug = slug
+      this.address = `${base}/${slug}`
+      if (!local) progress('ready', 'the public address is answering')
+      return this.issueCode(seconds, local, false)
+    } catch (err) {
+      const cause = signal.aborted ? signal.reason : err
+      let detail = cause instanceof Error ? cause.message : String(cause)
+      if (signal.aborted && lastMessage) detail += ` (last step: ${lastMessage})`
+      try {
+        await this.tunnel?.stop()
+      } catch (stopErr) {
+        this.log(`tunnel stop failed: ${stopErr instanceof Error ? stopErr.message : stopErr}`)
+      }
+      this.dropConnection()
+      this.log(`채널을 열지 못했다: ${detail}`)
+      return {
+        ok: false,
+        stage: 'tunnel',
+        error: 'Could not open the channel — the tunnel failed and is off. Try again, or use local mode to keep the channel on this PC only.',
+        detail,
+      }
+    } finally {
+      // Stops a verifier that is still running after a failure.
+      controller.abort(new Error('open finished'))
+      if (timer) clearTimeout(timer)
+      this.probe = null
+    }
+  }
+
+  private dropConnection(): void {
+    this.key = ''
+    this.outbox = []
+    this.resetInbound()
+    this.wakeWaiters()
+  }
+
+  private forgetAddress(): void {
+    if (this.slug) this.lastSlug = this.slug
+    this.address = ''
+    this.slug = ''
+  }
+
+  private async cancelPending(reason: string): Promise<void> {
+    const pending = this.pending
+    if (!pending) return
+    pending.controller.abort(new Error(reason))
+    await pending.result.catch(() => {})
   }
 
   /**
    * Close the channel. Waiting /events requests get a final `closed` event first, then the tunnel
-   * is stopped. Token, pairing code and buffered events are dropped.
+   * is stopped. Token, pairing code and buffered events are dropped. An open that is still in
+   * progress is cancelled.
    */
   async closeChannel(reason: CloseReason = 'user_closed'): Promise<void> {
+    const work = this.close(reason)
+    this.closing = work
+    try {
+      await work
+    } finally {
+      if (this.closing === work) this.closing = null
+    }
+  }
+
+  private async close(reason: CloseReason): Promise<void> {
+    const cancelled = this.cancelPending('the channel was closed while it was opening')
     const hadWaiters = this.waiters.length > 0
     this.closedNotice = { type: 'closed', reason, closed: true, retry: false, hint: CLOSE_HINT[reason] }
     this.open = false
-    this.key = ''
     this.pairing = null
-    this.outbox = []
-    this.wakeWaiters()
+    this.dropConnection()
+    await cancelled
     if (hadWaiters) await this.delay(this.closeGraceMs)
     if (this.tunnel) {
       try {
@@ -413,8 +652,19 @@ export class Channel {
         this.log(`tunnel stop failed: ${err instanceof Error ? err.message : err}`)
       }
     }
-    this.address = ''
-    this.slug = ''
+    this.forgetAddress()
+  }
+
+  /** Forget what the previous connection sent: message ids and instructions not yet read. */
+  private resetInbound(): void {
+    this.seen.clear()
+    this.clearSilentTimer()
+    this.silentDone = false
+    try {
+      this.sink.onReset?.()
+    } catch (err) {
+      this.log(`sink reset failed: ${err instanceof Error ? err.message : err}`)
+    }
   }
 
   private delay(ms: number): Promise<void> {
@@ -427,12 +677,14 @@ export class Channel {
     if (this.session.refresh) this.session.refresh()
     const session = this.sessionInfo()
     const tunnel = this.tunnel ? this.tunnel.status() : null
+    const opening = !!this.pending
     if (!this.open) {
-      return { open: false, session, address: '', connected: false, lastSeenAgoSeconds: null, code: null, tunnel }
+      return { open: false, opening, session, address: '', connected: false, lastSeenAgoSeconds: null, code: null, tunnel }
     }
     const left = this.pairing ? Math.max(0, Math.round((this.pairing.expiresAt - this.nowFn()) / 1000)) : 0
     return {
       open: true,
+      opening,
       session,
       address: this.address,
       connected: !!this.key,
@@ -470,17 +722,20 @@ export class Channel {
   }
 
   // ── pairing
-  private pair(given: string, givenGuideKey: string): { token: string } | { error: string; status: number } {
-    if (!this.pairing) return { error: 'no pairing code is active', status: 403 }
+  private pair(given: string, givenGuideKey: string): { token: string } | { status: number; error: string; retry: boolean; hint: string } {
+    const noCode = { status: 403, error: 'no pairing code is active', retry: false, hint: HINTS.noCode }
+    if (!this.pairing) return noCode
     if (this.pairing.expiresAt < this.nowFn()) {
       this.pairing = null
-      return { error: 'pairing code expired', status: 403 }
+      return { status: 403, error: 'pairing code expired', retry: false, hint: HINTS.pairExpired }
     }
     // Reading the guide to the end reveals guide_key. Missing/wrong does not consume a code attempt.
     if (!sameSecret(givenGuideKey.trim().toLowerCase(), this.guideKey)) {
       return {
         error: `guide_key is missing or wrong. Read the whole guide first: GET ${this.address}/guide — the guide_key value is at the end of it. Then send {"code":"...","guide_key":"..."}. This did not use up a code attempt.`,
         status: 400,
+        retry: true,
+        hint: HINTS.guideKey,
       }
     }
     if (!sameSecret(given.replace(/\D/g, ''), this.pairing.code)) {
@@ -489,11 +744,13 @@ export class Channel {
         this.pairing = null
         this.log('연결 코드를 여러 번 틀려 코드를 폐기했다')
       }
-      return { error: 'wrong pairing code', status: 401 }
+      return { status: 401, error: 'wrong pairing code', retry: true, hint: HINTS.wrongCode }
     }
     this.pairing = null // single use
     this.key = this.randomBytesFn(32).toString('base64url') // the previous key dies right here
     this.outbox = []
+    this.resetInbound()
+    this.wakeWaiters()
     this.log('연결 코드로 새 세션 키를 발급했다')
     return { token: this.key }
   }
@@ -511,10 +768,24 @@ export class Channel {
       body,
     })
 
-    // Behind a tunnel the address may carry the slug before the route; match the last segment.
-    const route = req.pathname.replace(/\/+$/, '').split('/').pop() ?? ''
+    const closed = (): CoreResponse => json(403, { error: 'channel is closed by the user', closed: true, retry: false, hint: HINTS.closed })
+    const unauthorized = (): CoreResponse => json(401, { error: 'unauthorized', retry: false, hint: HINTS.unauthorized })
+
+    // Only /<slug>/<route> exists. Anything else is a plain 404 and never counts as a failed attempt,
+    // so someone who only knows the host cannot read the guide or lock the assistant out.
+    const [, slug, route] = /^\/([^/]+)\/([^/]+)$/.exec(req.pathname) ?? ['', '', '']
     const method = req.method.toUpperCase()
     const header = (name: string): string => req.headers[name] ?? ''
+
+    // While a new tunnel address is being checked, its /guide only answers with the probe marker.
+    if (this.probe && route === 'guide' && method === 'GET' && sameSecret(slug, this.probe.slug)) {
+      const probe = plain(200, 'ai-talk channel is starting')
+      probe.headers[PROBE_HEADER] = this.probe.nonce
+      return probe
+    }
+
+    const known = sameSecret(slug, this.slug) || (!this.open && sameSecret(slug, this.lastSlug))
+    if (!known || !ROUTES.has(route)) return json(404, { error: 'not found', retry: false, hint: HINTS.notFound })
 
     // /guide: public while a connection code is alive (or with a valid token); 403 otherwise.
     if (route === 'guide' && method === 'GET') {
@@ -527,38 +798,44 @@ export class Channel {
     }
 
     // Browser-originated requests (DNS rebinding and the like) are refused.
-    if (header('origin')) return json(403, { error: 'forbidden' })
+    if (header('origin')) return json(403, { error: 'forbidden', retry: false, hint: HINTS.forbidden })
     if (this.throttled()) {
       return json(429, { error: 'too many failed attempts', retry: true, retry_after: this.retryAfter(), hint: HINTS.throttled })
     }
-    if (!this.open) return json(403, { error: 'channel is closed by the user', closed: true, retry: false, hint: HINTS.closed })
+    if (!this.open) return closed()
 
     if (route === 'pair' && method === 'POST') {
       let body: { code?: unknown; guide_key?: unknown }
       try {
         body = JSON.parse(await req.bodyText())
       } catch {
-        return json(400, { error: 'bad json' })
+        return json(400, { error: 'bad json', retry: true, hint: HINTS.badJson })
       }
+      // Everything checked before reading the body may have changed while it was arriving.
+      if (!this.open) return closed()
+      if (!sameSecret(slug, this.slug)) return json(404, { error: 'not found', retry: false, hint: HINTS.notFound })
       const r = this.pair(String(body.code ?? ''), String(body.guide_key ?? ''))
       if ('token' in r) {
+        const guide = `${this.address}/guide (readable with your token from now on)`
         await this.notifyStatus('connected', 'A remote assistant has just connected to this session through the ai-talk channel.')
         const s = this.sessionInfo()
         return json(200, {
           token: r.token,
           session: { name: this.sessionLabel(), id: s.id, project: s.project },
-          guide: `${this.address}/guide (readable with your token from now on)`,
+          guide,
         })
       }
-      return json(r.status, r.status === 401 ? { error: r.error, retry: true, hint: HINTS.wrongCode } : { error: r.error })
+      return json(r.status, { error: r.error, retry: r.retry, hint: r.hint })
     }
 
     const auth = header('authorization')
     if (!sameSecret(auth.startsWith('Bearer ') ? auth.slice(7) : '', this.key)) {
       this.failed()
-      return json(401, { error: 'unauthorized', retry: false, hint: HINTS.unauthorized })
+      return unauthorized()
     }
     this.lastSeen = this.nowFn()
+    // The connection this request belongs to. After any await, `this.key` may be another one.
+    const token = this.key
 
     // Lightweight read-only session info: lets a connected assistant check the (renamed) chatroom name.
     if (route === 'session' && method === 'GET') {
@@ -571,15 +848,19 @@ export class Channel {
       try {
         body = JSON.parse(await req.bodyText())
       } catch {
-        return json(400, { error: 'bad json' })
+        return json(400, { error: 'bad json', retry: true, hint: HINTS.badJson })
       }
+      // A slow body must not carry the old token's message into a closed or re-paired channel.
+      if (!this.open) return closed()
+      if (this.key !== token) return unauthorized()
       const content = String(body.text ?? '').trim()
-      if (!content) return json(400, { error: 'text required' })
+      if (!content) return json(400, { error: 'text required', retry: true, hint: HINTS.textRequired })
       const id = String(body.id ?? `m${this.nowFn()}`)
         .replace(/[^\w.-]/g, '_')
         .slice(0, 64)
       if (this.seen.has(id)) return json(200, { id, duplicate: true })
       this.seen.add(id)
+      if (this.seen.size > this.seenLimit) this.seen.delete(this.seen.values().next().value as string)
       const meta: InboundMeta = {
         message_id: id,
         user: String(body.user ?? 'assistant')
@@ -587,10 +868,16 @@ export class Channel {
           .slice(0, 32),
         ts: new Date(this.nowFn()).toISOString(),
       }
+      // Armed before delivery, so a reply sent while delivering still cancels it.
+      const armed = this.armSilentNotice()
       try {
         await this.sink.deliverMessage(content, meta)
       } catch (err) {
-        this.seen.delete(id)
+        // After a reconnect, `seen` and the timer belong to the new connection.
+        if (this.key === token) {
+          this.seen.delete(id)
+          if (armed) this.clearSilentTimer()
+        }
         this.log(`message not delivered: ${err instanceof Error ? err.message : err}`) // internal detail stays inside
         return json(503, { error: 'not delivered', retry: true, hint: HINTS.notDelivered })
       }
@@ -601,6 +888,7 @@ export class Channel {
     // The assistant closes the channel itself. Opening is user-only; closing only shrinks access.
     if (route === 'close' && method === 'POST') {
       const timer = setTimeout(() => {
+        if (this.key !== token) return // closed or re-paired meanwhile: not this assistant's channel any more
         void this.closeChannel('assistant_closed').then(() =>
           this.notifyStatus('closed', 'The remote assistant closed the ai-talk channel. Its token is revoked. Open the channel again to use it.'),
         )
@@ -632,6 +920,8 @@ export class Channel {
         if (resolveWait) this.waiters = this.waiters.filter(w => w !== resolveWait)
         // Closed while waiting: this is a `closed` event, not an error.
         if (!this.open) return json(200, { events: this.closedNotice ? [this.closedNotice] : [], last: this.seq, closed: true })
+        // Another assistant paired while this one waited: the events are no longer its to read.
+        if (this.key !== token) return unauthorized()
       }
       return json(200, { events: this.outbox.filter(e => e.seq > after), last: this.seq })
     }

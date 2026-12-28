@@ -28,12 +28,25 @@ export {
   DEFAULT_MAX_WAIT,
   DEFAULT_MIN_CODE_SECONDS,
   DEFAULT_POLL_LIMIT,
+  DEFAULT_SEEN_LIMIT,
+  DEFAULT_SILENT_NOTICE_MS,
+  DEFAULT_TUNNEL_TIMEOUT_MS,
   HINTS,
   agentTitle,
   detectLang,
   loadProtocolDoc,
 } from './channel.ts'
 export type { ChannelOptions, ChannelStatus, OpenChannelOptions, OpenChannelResult } from './channel.ts'
+
+export { createTunnelVerifier, PROBE_HEADER } from './ready.ts'
+export type {
+  DohProvider,
+  TunnelProgress,
+  TunnelProgressStage,
+  TunnelVerifier,
+  TunnelVerifierOptions,
+  TunnelVerifyContext,
+} from './ready.ts'
 
 export { ChannelHttpServer } from './http-server.ts'
 export type { ChannelHttpServerOptions } from './http-server.ts'

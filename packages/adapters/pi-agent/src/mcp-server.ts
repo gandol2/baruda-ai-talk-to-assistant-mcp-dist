@@ -10,13 +10,14 @@
  * tool and answers with `reply`. For the push model see PiRpcBridge (src/rpc-bridge.ts),
  * which drives `pi --mode rpc` directly.
  *
- * Live testing with a real `pi` binary is TBD (see docs/setup/pi-agent.md).
+ * What a real `pi` was measured to pass to this server is in docs/setup/pi-agent.md.
  */
 
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { Channel, MessageInbox } from '../../../core/src/index.ts'
 import type { InboundMeta } from '../../../core/src/index.ts'
+import { PiSession } from './session.ts'
 
 export interface ChannelInboundMessage {
   content: string
@@ -29,7 +30,13 @@ export interface ChannelMcpOptions {
   log?: (line: string) => void
   /** Name shown in instructions / tool descriptions. */
   agentLabel?: string
+  /** Interval of the progress notifications sent while channel_on is opening. */
+  progressIntervalMs?: number
 }
+
+/** How many times each inbox's connection was reset; a waiting next_message stops when it changes. */
+const inboxResets = new WeakMap<object, number>()
+const WAIT_SLICE_MS = 200
 
 export function channelInboxSink(inbox: MessageInbox<ChannelInboundMessage>, log: (line: string) => void = () => {}) {
   return {
@@ -38,6 +45,11 @@ export function channelInboxSink(inbox: MessageInbox<ChannelInboundMessage>, log
     },
     notifyStatus(event: string, content: string): void {
       log(`status ${event}: ${content}`)
+    },
+    /** The channel closed or a new assistant paired: unread instructions of the old one are dropped. */
+    onReset(): void {
+      inbox.clear()
+      inboxResets.set(inbox, (inboxResets.get(inbox) ?? 0) + 1)
     },
   }
 }
@@ -88,7 +100,7 @@ export function createChannelMcpServer(options: ChannelMcpOptions): ChannelMcpSe
   ].join('\n')
 
   const server = new Server(
-    { name: 'ai-talk', version: '0.1.0' },
+    { name: 'ai-talk', version: '0.1.1' },
     { capabilities: { tools: {} }, instructions },
   )
 
@@ -96,6 +108,43 @@ export function createChannelMcpServer(options: ChannelMcpOptions): ChannelMcpSe
     content: [{ type: 'text', text: t }],
     ...(isError ? { isError: true } : {}),
   })
+
+  // Pi answers roots/list with the session folder, whatever cwd the launch command set.
+  let rootsDone = false
+  const adoptRoots = async (): Promise<void> => {
+    const session = channel.session
+    if (rootsDone || !(session instanceof PiSession) || !server.getClientCapabilities()?.roots) return
+    try {
+      session.adoptRoots((await server.listRoots(undefined, { timeout: 3000 })).roots)
+      rootsDone = true
+    } catch (err) {
+      log(`roots/list failed: ${err instanceof Error ? err.message : err}`)
+    }
+  }
+  server.oninitialized = () => void adoptRoots()
+
+  const noMessage = (): string | null =>
+    !channel.isOpen
+      ? 'no message — the channel is closed. Only the user can ask to open it.'
+      : !channel.hasKey
+        ? 'no message — no assistant is connected.'
+        : null
+
+  const nextMessage = async (waitMs: number, signal: AbortSignal): Promise<string> => {
+    const resets = inboxResets.get(inbox) ?? 0
+    const deadline = Date.now() + waitMs
+    for (;;) {
+      const why = noMessage()
+      if (why) return why
+      if ((inboxResets.get(inbox) ?? 0) !== resets) {
+        return 'no message — the connection changed while waiting (a new assistant paired). Call next_message again for its messages.'
+      }
+      // Short slices: a cancelled or reset wait must not stay queued and swallow a later message.
+      const msg = await inbox.wait(Math.max(0, Math.min(WAIT_SLICE_MS, deadline - Date.now())))
+      if (msg) return JSON.stringify({ from: 'assistant', id: msg.meta.message_id, user: msg.meta.user, ts: msg.meta.ts, text: msg.content })
+      if (signal.aborted || Date.now() >= deadline) return noMessage() ?? 'no message'
+    }
+  }
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [
@@ -147,14 +196,29 @@ export function createChannelMcpServer(options: ChannelMcpOptions): ChannelMcpSe
     ],
   }))
 
-  server.setRequestHandler(CallToolRequestSchema, async req => {
+  server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
     const args = (req.params.arguments ?? {}) as Record<string, unknown>
     try {
       switch (req.params.name) {
         case 'channel_on': {
           const secondsRaw = args.seconds
           const seconds = typeof secondsRaw === 'number' ? secondsRaw : Number(secondsRaw ?? undefined)
-          const opened = await channel.openChannel({ seconds: Number.isFinite(seconds) ? seconds : undefined, local: args.local === true })
+          await adoptRoots()
+          // Opening can take up to 2 minutes; progress resets Pi's 60 s default tool timeout.
+          const progressToken = req.params._meta?.progressToken
+          let ticks = 0
+          const progress =
+            progressToken === undefined
+              ? undefined
+              : setInterval(() => {
+                  void extra.sendNotification({ method: 'notifications/progress', params: { progressToken, progress: ++ticks } }).catch(() => {})
+                }, options.progressIntervalMs ?? 10_000)
+          let opened: Awaited<ReturnType<Channel['openChannel']>>
+          try {
+            opened = await channel.openChannel({ seconds: Number.isFinite(seconds) ? seconds : undefined, local: args.local === true })
+          } finally {
+            clearInterval(progress)
+          }
           if (!opened.ok) return text(`Could not open the channel — ${opened.error}${opened.detail ? `\n${opened.detail.trim()}` : ''}`, true)
           log(`channel opened: ${opened.address}`)
           return text(formatOpenResult(opened))
@@ -165,13 +229,12 @@ export function createChannelMcpServer(options: ChannelMcpOptions): ChannelMcpSe
           return text(was ? 'Channel closed. The session token is revoked and the tunnel is off.' : 'The channel was already closed.')
         }
         case 'channel_status':
+          await adoptRoots()
           return text(formatStatus(channel.status()))
         case 'next_message': {
           const waitRaw = Number(args.wait_seconds ?? 0)
           const waitSeconds = Math.max(0, Math.min(Number.isFinite(waitRaw) ? waitRaw : 0, 60))
-          const msg = await inbox.wait(waitSeconds * 1000)
-          if (!msg) return text('no message')
-          return text(JSON.stringify({ from: 'assistant', id: msg.meta.message_id, user: msg.meta.user, ts: msg.meta.ts, text: msg.content }))
+          return text(await nextMessage(waitSeconds * 1000, extra.signal))
         }
         case 'reply': {
           const body = String(args.text ?? '')

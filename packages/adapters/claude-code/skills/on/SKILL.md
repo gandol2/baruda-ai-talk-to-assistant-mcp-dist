@@ -26,7 +26,9 @@ Then answer in the user's language, as short as this and nothing more:
 Paste this to your assistant:
 ```
 followed by the text after `INVITE — ...` from the tool result, **verbatim in one fenced code block**
-(do not translate, shorten, or reformat it — it is already in the user's language), then one last line: close with `/ai-talk:off`.
+(do not translate, shorten, or reformat it — it is already in the user's language), then two last lines:
+messages only arrive if this is an interactive session started with
+`claude --dangerously-load-development-channels plugin:ai-talk@ai-talk-local` (`-p` does not work); close with `/ai-talk:off`.
 
 After showing that, send one notification if the `PushNotification` tool exists (load it first if
 it is deferred). One line in the user's language that says the channel is open and what to do

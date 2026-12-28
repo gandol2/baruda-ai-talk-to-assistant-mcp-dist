@@ -53,6 +53,11 @@ export class MessageInbox<T> {
     })
   }
 
+  /** Drop queued items (their connection is gone). Callers already waiting keep waiting. */
+  clear(): void {
+    this.items = []
+  }
+
   close(): void {
     this.closed = true
     const ws = this.waiters

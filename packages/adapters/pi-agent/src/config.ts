@@ -6,6 +6,7 @@
  *     .pi/mcp.json for the current project (--local), shape: { "mcpServers": { "<name>": {
  *     "command", "args", "env", "cwd" } } }
  *   - `pi mcp add <server> [--local] -- <command> [args...]` adds a stdio server.
+ *   - `timeout` is the per-request limit in seconds (default 60; `pi mcp add` has no option for it).
  */
 
 import { homedir } from 'node:os'
@@ -23,8 +24,11 @@ export function defaultPiAdapterDir(appDir: string): string {
   return join(appDir, 'packages', 'adapters', 'pi-agent')
 }
 
-export function piMcpServerEntry(adapterDir: string, bunCommand = 'bun'): { command: string; args: string[] } {
-  return { command: bunCommand, args: ['run', '--cwd', adapterDir, '--shell=bun', '--silent', 'start'] }
+/** channel_on waits up to 120 s for the public address to answer. */
+export const PI_MCP_TIMEOUT_SECONDS = 180
+
+export function piMcpServerEntry(adapterDir: string, bunCommand = 'bun'): { command: string; args: string[]; timeout: number } {
+  return { command: bunCommand, args: ['run', '--cwd', adapterDir, '--shell=bun', '--silent', 'start'], timeout: PI_MCP_TIMEOUT_SECONDS }
 }
 
 /** mcp.json document the user merges into ~/.pi/agent/mcp.json (or adds with `pi mcp add`). */

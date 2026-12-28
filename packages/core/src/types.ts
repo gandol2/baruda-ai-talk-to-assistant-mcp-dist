@@ -58,6 +58,12 @@ export interface SessionSink {
   deliverMessage(content: string, meta: InboundMeta): Promise<void> | void
   /** A notice from the channel itself (not an instruction). Must not throw. */
   notifyStatus(event: StatusEvent, content: string): Promise<void> | void
+  /**
+   * Optional. The previous connection is gone: the channel closed, or a new assistant just paired.
+   * Adapters that queue instructions must drop the undelivered ones here. Called before
+   * notifyStatus('connected'). Must not throw.
+   */
+  onReset?(): void
 }
 
 export interface TunnelStartResult {
@@ -120,4 +126,5 @@ export interface ClosedNotice {
 export type OutboundEvent =
   | { seq: number; ts: string; type: 'reply'; text: string; reply_to?: string }
   | { seq: number; ts: string; type: 'approval_needed'; tool_name: string; description: string; how: string }
+  | { seq: number; ts: string; type: 'notice'; code: 'session_silent'; text: string }
   | ClosedNotice

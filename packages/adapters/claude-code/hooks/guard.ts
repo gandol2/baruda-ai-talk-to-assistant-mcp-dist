@@ -4,10 +4,13 @@
  * (claude-talk-to-assistant-mcp/plugin/hooks/guard.ts 에서 이식)
  * 사용자가 직접 입력한 턴에는 관여하지 않는다.
  *
- * 채널이 시작한 턴에서:
- *   - push / PR 생성·병합            → 거부
- *   - 채널 열기 도구(channel_on)     → 거부
+ * 채널이 시작한 턴에서(판정은 policy.ts):
+ *   - push / PR·릴리스·저장소 생성 / GitHub API 쓰기 / 패키지 게시  → 거부
+ *   - 이슈·댓글 게시, 정적으로 알 수 없는 git/gh 실행               → 사용자에게 확인(ask)
+ *   - 채널 열기 도구(channel_on)                                     → 거부
  *   (그 밖의 셸 명령은 현재 권한 모드를 따른다. bypass 모드면 묻지 않는다.)
+ *
+ * 누가 시작했는지 알 수 없으면: 채널 턴에서 거부할 명령만 ask, 나머지는 통과.
  *
  * 그리고 턴과 무관하게:
  *   - channel_on / channel_status 호출 직전에 지금 세션 ID 를 파일에 적는다(session-hint.ts).
@@ -41,14 +44,7 @@ async function readStdin(): Promise<string> {
   return Buffer.concat(chunks).toString('utf8')
 }
 
-let input: Input = {}
-try {
-  input = JSON.parse(await readStdin()) as Input
-} catch {
-  process.exit(0)
-}
-
-function turnOrigin(): 'human' | 'channel' | 'unknown' {
+function turnOrigin(input: Input): 'human' | 'channel' | 'unknown' {
   let lines: string[]
   try {
     lines = readFileSync(input.transcript_path ?? '', 'utf8').split('\n')
@@ -70,41 +66,66 @@ function turnOrigin(): 'human' | 'channel' | 'unknown' {
   return 'unknown'
 }
 
-const origin = turnOrigin()
-const toolName = input.tool_name ?? ''
-
-// 사용자 턴의 channel_on / channel_status: 현재 세션 ID 를 파일에 적어 서버가 읽게 한다.
-// 도구 입력은 바꾸지 않는다(바꾸면 auto 모드가 호출을 검사하지 못해 /ai-talk:on 이 막힌다). 결정도 내리지 않는다.
-if (origin !== 'channel' && /__channel_(on|status)$/.test(toolName) && input.session_id) {
-  writeSessionHint(input.session_id)
-  process.exit(0)
-}
-if (origin !== 'channel') process.exit(0)
-
-const out = (permissionDecision: 'deny' | 'ask', permissionDecisionReason: string): never => {
+function out(permissionDecision: 'deny' | 'ask', permissionDecisionReason: string): void {
   console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision, permissionDecisionReason } }))
-  process.exit(0)
 }
 
-const tool = input.tool_name ?? ''
-if (/__channel_on$/.test(tool)) {
-  out('deny', 'The remote assistant may not open the channel or issue a new code. The user must run /ai-talk:on in this session.')
-}
-if (tool !== 'Bash' && tool !== 'PowerShell') process.exit(0)
+// process.exit 를 부르지 않고 함수에서 돌아온다(Windows 의 Node 에서 stdin 을 읽은 뒤 exit 하면 libuv 단언 실패가 난 적이 있다).
+async function main(): Promise<void> {
+  let input: Input
+  try {
+    input = (JSON.parse(await readStdin()) as Input | null) ?? {}
+  } catch {
+    return
+  }
 
-const command = String(input.tool_input?.command ?? '')
-const PUSH = [
-  /\bgit\b[^|;&\n]*\bpush\b/i,
-  /\bgh\s+pr\s+(create|merge)\b/i,
-  /\bgh\s+(release\s+create|repo\s+(create|sync))\b/i,
-]
-if (PUSH.some(re => re.test(command))) {
-  out(
-    'deny',
-    'The remote assistant may not request git push or pull-request creation/merging. The user must type the request into this Claude Code session. Tell the assistant so with the reply tool.',
-  )
+  const origin = turnOrigin(input)
+  const tool = String(input.tool_name ?? '')
+
+  // 사용자 턴의 channel_on / channel_status: 현재 세션 ID 를 파일에 적어 서버가 읽게 한다.
+  // 도구 입력은 바꾸지 않는다(바꾸면 auto 모드가 호출을 검사하지 못해 /ai-talk:on 이 막힌다). 결정도 내리지 않는다.
+  if (origin !== 'channel' && /__channel_(on|status)$/.test(tool) && input.session_id) {
+    writeSessionHint(input.session_id)
+    return
+  }
+  if (origin === 'human') return
+
+  if (/__channel_on$/.test(tool)) {
+    if (origin === 'channel') {
+      out('deny', 'The remote assistant may not open the channel or issue a new code. The user must run /ai-talk:on in this session.')
+    }
+    return
+  }
+  if (tool !== 'Bash' && tool !== 'PowerShell' && tool !== 'Monitor') return
+
+  const command = String(input.tool_input?.command ?? '')
+  let decision: 'deny' | 'ask' | undefined
+  try {
+    // 동적 import: 판정 모듈을 못 읽어도 훅이 죽어 조용히 통과되지 않고 사용자에게 묻는다.
+    const { judge } = await import('./policy.ts')
+    decision = judge(command, tool === 'PowerShell' ? 'ps' : 'bash')?.decision
+  } catch {
+    return out('ask', 'ai-talk guard could not check this command. Approve it only if it publishes nothing outside this machine.')
+  }
+
+  if (origin === 'unknown') {
+    if (decision === 'deny') {
+      out('ask', 'ai-talk guard cannot tell who started this turn, and this command publishes outside this machine. The user must confirm it.')
+    }
+    return
+  }
+  if (decision === 'deny') {
+    out(
+      'deny',
+      'The remote assistant may not request git push, pull-request creation/merging, releases, GitHub API writes or package publishing. The user must type the request into this Claude Code session. Tell the assistant so with the reply tool.',
+    )
+  } else if (decision === 'ask') {
+    out(
+      'ask',
+      'This turn was started by the remote assistant and the command posts outside this machine or cannot be checked statically. Only the user can approve it in this Claude Code session.',
+    )
+  }
+  // bypass 모드에서도 따로 묻지 않는다. bypass 를 켠 것은 사용자의 결정이므로 존중한다.
 }
 
-// bypass 모드에서도 따로 묻지 않는다. bypass 를 켠 것은 사용자의 결정이므로 존중한다.
-// 채널 턴에서 막는 것은 위의 push·PR·채널 열기뿐이다.
-process.exit(0)
+await main()

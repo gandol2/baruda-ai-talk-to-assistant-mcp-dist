@@ -36,7 +36,16 @@ const channel = new Channel({
   log,
 })
 const httpServer = new ChannelHttpServer(channel, { host: '127.0.0.1', port: requestedPort })
-const { server } = createChannelMcpServer({ channel, inbox, log, agentLabel: 'Codex CLI' })
+const { server } = createChannelMcpServer({
+  channel,
+  inbox,
+  log,
+  agentLabel: 'Codex CLI',
+  onThread: threadId => {
+    // An explicit AI_TALK_SESSION_ID wins.
+    if (!env.AI_TALK_SESSION_ID) session.adoptThread(threadId)
+  },
+})
 
 process.on('unhandledRejection', err => log(`unhandled rejection: ${err}`))
 process.on('uncaughtException', err => log(`uncaught exception: ${err}`))

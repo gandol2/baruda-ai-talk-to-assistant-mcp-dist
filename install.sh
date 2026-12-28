@@ -107,7 +107,12 @@ fi
 
 # 3) dependencies (best effort when bun exists)
 if command -v bun >/dev/null 2>&1; then
-  (cd "$app_dir" && bun install --no-summary >/dev/null 2>&1) || say "ai-talk: bun install failed; it will retry on first channel open"
+  if deps_output="$(cd "$app_dir" && bun install --no-summary 2>&1)"; then
+    say "ai-talk: dependencies installed"
+  else
+    say "ai-talk: bun install failed; it will retry on first channel open. Output:"
+    printf '%s\n' "$deps_output" >&2
+  fi
 else
   say "ai-talk: bun not found - install Bun from https://bun.sh (needed to run the adapters)"
 fi

@@ -147,6 +147,8 @@ export class QuickTunnel implements Tunnel {
   private onChildExit: (() => void) | null = null
   private exitHook: (() => void) | null = null
   private tail: string[] = []
+  /** Bumped by start() and stop(), so a start that is still resolving cloudflared notices a stop. */
+  private generation = 0
 
   constructor(options: QuickTunnelOptions = {}) {
     this.explicitBinary = options.binary ?? null
@@ -182,6 +184,7 @@ export class QuickTunnel implements Tunnel {
     if (this.state === 'running' && this.url && this.child) return { url: this.url, kind: this.kind }
     if (this.state === 'starting') throw new TunnelError('Quick Tunnel is already starting')
 
+    const generation = ++this.generation
     this.stopping = false
     this.lastError = null
     this.url = null
@@ -197,6 +200,7 @@ export class QuickTunnel implements Tunnel {
     } else {
       built = await this.resolveCommand(port)
     }
+    if (generation !== this.generation) throw new TunnelError('Quick Tunnel was stopped before it became ready')
     if (!built) return Promise.reject(new TunnelError(this.lastError ?? 'cloudflared could not be resolved'))
     const detached = this.platform !== 'win32'
 
@@ -309,6 +313,7 @@ export class QuickTunnel implements Tunnel {
 
   /** Stop the tunnel and wait for cloudflared to exit. Safe to call more than once. */
   async stop(): Promise<void> {
+    this.generation++
     this.stopping = true
     const child = this.child
     const cancel = this.cancelStart

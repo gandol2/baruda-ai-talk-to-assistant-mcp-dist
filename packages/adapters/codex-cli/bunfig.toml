@@ -1,0 +1,2 @@
+# Intentionally empty. Codex starts the adapter with the user's work folder as cwd, so it is launched with
+# --config=<this file> to keep Bun from loading that folder's bunfig.toml (its preload would run inside ai-talk).
