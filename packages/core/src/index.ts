@@ -40,9 +40,9 @@ export {
 export { openFailedText, openedText } from './messages.ts'
 export { checkForUpdate, updateHowTo, updateLine } from './update.ts'
 export type { UpdateAgent, UpdateState } from './update.ts'
-export type { ChannelOptions, ChannelStatus, OpenChannelOptions, OpenChannelResult } from './channel.ts'
+export type { ChannelOptions, ChannelStatus, OpenChannelOptions, OpenChannelResult, OpenFailureCause } from './channel.ts'
 
-export { createTunnelVerifier, PROBE_HEADER } from './ready.ts'
+export { classifyDnsFailure, createTunnelVerifier, PROBE_HEADER, TunnelVerifyError } from './ready.ts'
 export type {
   DohProvider,
   TunnelProgress,
@@ -50,6 +50,7 @@ export type {
   TunnelVerifier,
   TunnelVerifierOptions,
   TunnelVerifyContext,
+  VerifyFailureKind,
 } from './ready.ts'
 
 export { ChannelHttpServer } from './http-server.ts'
@@ -57,11 +58,31 @@ export type { ChannelHttpServerOptions } from './http-server.ts'
 
 export {
   QuickTunnel,
+  NamedTunnel,
+  MisconfiguredTunnel,
   TunnelError,
   QUICK_TUNNEL_URL_RE,
+  NAMED_TUNNEL_DEFAULT_PORT,
   quickTunnelArgs,
+  namedTunnelArgs,
+  normalizePublicUrl,
+  maskSecret,
+  namedTunnelConfig,
+  tunnelConfigProblem,
+  isNamedTunnelConfigured,
+  createTunnelFromEnv,
+  resolveRequestedPort,
 } from './tunnel.ts'
-export type { ChildProcessLike, QuickTunnelOptions, SpawnLike, SpawnOptionsLike } from './tunnel.ts'
+export type {
+  ChildProcessLike,
+  QuickTunnelOptions,
+  NamedTunnelOptions,
+  NamedTunnelEnvConfig,
+  TunnelConfigProblem,
+  CreateTunnelOptions,
+  SpawnLike,
+  SpawnOptionsLike,
+} from './tunnel.ts'
 
 export {
   CLOUDFLARED_DOWNLOAD_BASE,

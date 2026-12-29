@@ -13,7 +13,7 @@
 import { dirname, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
-import { Channel, ChannelHttpServer, QuickTunnel, detectLang } from '../../../core/src/index.ts'
+import { Channel, ChannelHttpServer, createTunnelFromEnv, detectLang, resolveRequestedPort } from '../../../core/src/index.ts'
 import { PiRpcBridge } from './rpc-bridge.ts'
 import type { PiDialogAnswer, PiDialogRequest } from './rpc-bridge.ts'
 import { PiSession } from './session.ts'
@@ -170,8 +170,7 @@ export async function runBridge(argv: string[], env: NodeJS.ProcessEnv = process
   let shuttingDown = false
   let terminal: Terminal | null = null
   const session = new PiSession({ env, cwd: args.cwd })
-  const tunnel = new QuickTunnel({
-    binary: env.AI_TALK_CLOUDFLARED_BINARY || undefined,
+  const tunnel = createTunnelFromEnv(env, {
     onLog: line => {
       if (env.AI_TALK_DEBUG) log(`cloudflared: ${line}`)
     },
@@ -246,7 +245,7 @@ export async function runBridge(argv: string[], env: NodeJS.ProcessEnv = process
       onReset: () => bridge.reset(),
     },
   })
-  const server = new ChannelHttpServer(channel, { host: '127.0.0.1', port: Number(env.AI_TALK_PORT ?? 0) || 0 })
+  const server = new ChannelHttpServer(channel, { host: '127.0.0.1', port: resolveRequestedPort(env) })
 
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK'] as const) process.on(sig, () => void shutdown(0))
 
@@ -268,7 +267,10 @@ export async function runBridge(argv: string[], env: NodeJS.ProcessEnv = process
         sanitizeTerminal(`Session: ${s.name || s.project} · id ${s.id} · project ${s.project}`).replace(/\n/g, ' '),
         opened.local
           ? t('범위: 이 PC 안에서만 (터널 없음)', 'Scope: this PC only (no tunnel)')
-          : t('범위: 채널을 닫기 전까지 인터넷에서 접속 가능 (Quick Tunnel)', 'Scope: reachable from the internet until closed (Quick Tunnel)'),
+          : t(
+              `범위: 채널을 닫기 전까지 인터넷에서 접속 가능 (${opened.tunnelKind === 'named-tunnel' ? 'Named Tunnel' : 'Quick Tunnel'})`,
+              `Scope: reachable from the internet until closed (${opened.tunnelKind === 'named-tunnel' ? 'Named Tunnel' : 'Quick Tunnel'})`,
+            ),
         t('아래 두 줄을 어시스턴트에게 붙여 넣으세요:', 'Paste these two lines to your assistant:'),
         '',
         opened.invite,

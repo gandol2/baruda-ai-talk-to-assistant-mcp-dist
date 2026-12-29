@@ -21,7 +21,7 @@ import { randomBytes as nodeRandomBytes, randomInt as nodeRandomInt, timingSafeE
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createTunnelVerifier, PROBE_HEADER } from './ready.ts'
+import { classifyDnsFailure, createTunnelVerifier, PROBE_HEADER, TunnelVerifyError } from './ready.ts'
 import type { TunnelProgress, TunnelProgressStage, TunnelVerifier } from './ready.ts'
 import type {
   ClosedNotice,
@@ -169,6 +169,18 @@ export interface OpenChannelOptions {
   onProgress?: (progress: TunnelProgress) => void
 }
 
+/** Why opening failed, kept distinct so the user-facing text does not blame the internet for everything. */
+export type OpenFailureCause =
+  | 'busy'
+  | 'dns_nxdomain'
+  | 'dns_doh'
+  | 'named_probe'
+  | 'timeout'
+  | 'tunnel_exit'
+  | 'config'
+  | 'cancelled'
+  | 'other'
+
 export type OpenChannelResult =
   | {
       ok: true
@@ -184,8 +196,10 @@ export type OpenChannelResult =
       warning: boolean
       /** true when the address was reused (channel was already open). */
       reusedAddress: boolean
+      /** 'quick-tunnel', 'named-tunnel', or null for local mode. */
+      tunnelKind?: string | null
     }
-  | { ok: false; stage: 'tunnel' | 'mode'; error: string; detail: string }
+  | { ok: false; stage: 'tunnel' | 'mode'; cause?: OpenFailureCause; verifyStage?: TunnelProgressStage; error: string; detail: string }
 
 export interface ChannelStatus {
   open: boolean
@@ -217,6 +231,57 @@ function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
 }
 
 const LOCAL_ADDRESS_RE = /^http:\/\/(127\.0\.0\.1|localhost)[:/]/
+
+/** Turn a failed tunnel open into a user-distinguishable cause (429 / DNS NXDOMAIN / DoH / Named probe / timeout / exit / config). */
+function classifyOpenFailure(input: {
+  err: unknown
+  signal: AbortSignal
+  detail: string
+  tunnelKind: string | null
+  verifyStage: TunnelProgressStage | null
+  verifyError: string
+}): OpenFailureCause {
+  const { err, signal, detail, tunnelKind, verifyError } = input
+  if (/\b429\b|1015|too many/i.test(detail)) return 'busy'
+  if (/AI_TALK_TUNNEL_TOKEN|AI_TALK_PUBLIC_URL/.test(detail)) return 'config'
+  if (tunnelKind === 'named-tunnel' && /(token is not valid|invalid tunnel token|provided tunnel token|malformed token|unauthorized)/i.test(detail)) return 'config'
+  if (err instanceof TunnelVerifyError) return err.cause
+  if (signal.aborted) {
+    const reason = signal.reason instanceof Error ? signal.reason.message : String(signal.reason ?? '')
+    if (!/not reachable within/i.test(reason)) return 'cancelled'
+    const stage = input.verifyStage ?? (/stage:\s*(dns|http|starting)/.exec(detail)?.[1] as TunnelProgressStage | undefined) ?? null
+    if (stage === 'dns') return classifyDnsFailure(verifyError || detail)
+    if (tunnelKind === 'named-tunnel' && stage === 'http') return 'named_probe'
+    return 'timeout'
+  }
+  if (/did not print .* within/i.test(detail)) return 'timeout'
+  if (/cloudflared|exited|ENOENT|EACCES|not found|install|다운로드|설치|SHA256|stopped|failed to start/i.test(detail)) return 'tunnel_exit'
+  return 'other'
+}
+
+/** Short English label included in the tool result so the agent sees the exact cause. */
+function openFailureLabel(cause: OpenFailureCause, verifyStage: TunnelProgressStage | null): string {
+  switch (cause) {
+    case 'busy':
+      return 'Cloudflare rate limit: 429 too many requests for new Quick Tunnels'
+    case 'dns_nxdomain':
+      return 'Cloudflare Quick Tunnel hostname is not published in DNS yet (NXDOMAIN)'
+    case 'dns_doh':
+      return 'public DNS / DoH resolvers were unreachable or blocked'
+    case 'named_probe':
+      return `Named Tunnel public address did not reach this channel (probe failed, stage ${verifyStage ?? 'http'}) — check AI_TALK_PUBLIC_URL, AI_TALK_TUNNEL_TOKEN, the Cloudflare Public Hostname service (http://127.0.0.1:<AI_TALK_PORT or 43100>) and that the local port is listening`
+    case 'timeout':
+      return `timed out during stage ${verifyStage ?? 'starting'}`
+    case 'tunnel_exit':
+      return 'cloudflared exited unexpectedly or failed to start'
+    case 'config':
+      return 'invalid or missing AI_TALK_TUNNEL_TOKEN / AI_TALK_PUBLIC_URL'
+    case 'cancelled':
+      return 'cancelled'
+    default:
+      return 'tunnel error'
+  }
+}
 
 function sameSecret(x: string, y: string): boolean {
   const a = Buffer.from(x)
@@ -372,10 +437,10 @@ export class Channel {
 
   protocolDoc(): string {
     if (this.protocolText === null) this.protocolText = loadProtocolDoc()
-    // PROTOCOL.md carries one "About this address" text per mode between <!-- tunnel --> / <!-- local -->.
-    const mode = LOCAL_ADDRESS_RE.test(this.address) ? 'local' : 'tunnel'
+    // PROTOCOL.md carries one "About this address" text per mode between <!-- tunnel --> / <!-- local --> / <!-- named -->.
+    const mode = LOCAL_ADDRESS_RE.test(this.address) ? 'local' : this.tunnel?.kind === 'named-tunnel' ? 'named' : 'tunnel'
     return this.protocolText
-      .replace(/<!-- (tunnel|local) -->\r?\n([\s\S]*?)<!-- \/\1 -->\r?\n?/g, (_all, kind: string, body: string) => (kind === mode ? body : ''))
+      .replace(/<!-- (tunnel|local|named) -->\r?\n([\s\S]*?)<!-- \/\1 -->\r?\n?/g, (_all, kind: string, body: string) => (kind === mode ? body : ''))
       .replaceAll('{address}', this.address)
       .replaceAll('{guide_key}', this.guideKey)
       .replaceAll('{max_wait}', String(this.maxWait))
@@ -533,6 +598,7 @@ export class Channel {
       renameHint: renameHint(this.session.agent, this.lang),
       warning: !!this.key,
       reusedAddress,
+      tunnelKind: local ? null : (this.tunnel?.kind ?? null),
     }
   }
 
@@ -541,7 +607,11 @@ export class Channel {
     const { signal } = controller
     const startedAt = Date.now()
     let lastMessage = ''
+    let lastVerifyStage: TunnelProgressStage | null = null
+    let lastVerifyError = ''
+    let lastProgressStage: TunnelProgressStage | null = null
     const progress = (stage: TunnelProgressStage, message: string): void => {
+      lastProgressStage = stage
       if (message === lastMessage || signal.aborted) return
       lastMessage = message
       const row: TunnelProgress = { stage, message, elapsedMs: Date.now() - startedAt }
@@ -598,6 +668,13 @@ export class Channel {
             signal,
             isAlive: () => tunnel.status().state !== 'failed',
             progress,
+            tunnelKind: tunnel.kind,
+            tunnelError: () => tunnel.status().error,
+            note: (verifyStage, verifyError) => {
+              if (!verifyError) return
+              lastVerifyStage = verifyStage
+              lastVerifyError = verifyError
+            },
           }),
           signal,
         )
@@ -608,12 +685,36 @@ export class Channel {
       if (!local) progress('ready', 'the public address is answering')
       return this.issueCode(seconds, local, false)
     } catch (err) {
-      const cause = signal.aborted ? signal.reason : err
-      let detail = cause instanceof Error ? cause.message : String(cause)
+      const caught = signal.aborted ? signal.reason : err
+      let detail = caught instanceof Error ? caught.message : String(caught)
       if (/status(?: code)?:? "?429/i.test(detail)) {
         detail = `Cloudflare is limiting new Quick Tunnels from this network (429, too many requests). Wait a few minutes, then try again.\n${detail}`
       }
-      if (signal.aborted && lastMessage) detail += ` (last step: ${lastMessage})`
+      if (signal.aborted) {
+        if (lastVerifyStage && lastVerifyError) detail += ` (stage: ${lastVerifyStage}, last error: ${lastVerifyError})`
+        else if (lastMessage) detail += ` (last step: ${lastMessage})`
+      } else if (err instanceof TunnelVerifyError) {
+        if (!/\(stage:/.test(detail)) detail += ` (stage: ${err.stage}${err.lastError ? `, last error: ${err.lastError}` : ''})`
+      } else if (lastVerifyStage && lastVerifyError) {
+        detail += ` (stage: ${lastVerifyStage}, last error: ${lastVerifyError})`
+      } else {
+        detail += ` (stage: ${lastVerifyStage ?? 'starting'})`
+      }
+      const tunnelKind = this.tunnel?.kind ?? null
+      const observedStage = lastVerifyStage ?? lastProgressStage
+      const failureCause = classifyOpenFailure({
+        err,
+        signal,
+        detail,
+        tunnelKind,
+        verifyStage: observedStage,
+        verifyError: lastVerifyError,
+      })
+      let verifyStage: TunnelProgressStage | null = observedStage
+      if (!verifyStage && err instanceof TunnelVerifyError) verifyStage = err.stage
+      if (!verifyStage && (failureCause === 'busy' || failureCause === 'timeout' || failureCause === 'tunnel_exit' || failureCause === 'config')) {
+        verifyStage = 'starting'
+      }
       try {
         await this.tunnel?.stop()
       } catch (stopErr) {
@@ -621,10 +722,13 @@ export class Channel {
       }
       this.dropConnection()
       this.log(`채널을 열지 못했다: ${detail}`)
+      const where = verifyStage ? `, stage: ${verifyStage}` : ''
       return {
         ok: false,
         stage: 'tunnel',
-        error: 'The tunnel failed and is off. Try again, or use local mode to keep the channel on this PC only.',
+        cause: failureCause,
+        ...(verifyStage ? { verifyStage } : {}),
+        error: `The tunnel failed [cause: ${failureCause}${where}] — ${openFailureLabel(failureCause, verifyStage)}. It is off now; try again, or use local mode to keep the channel on this PC only.`,
         detail,
       }
     } finally {

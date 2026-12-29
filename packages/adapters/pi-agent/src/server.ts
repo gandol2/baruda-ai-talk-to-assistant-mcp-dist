@@ -10,7 +10,7 @@
  */
 
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
-import { Channel, ChannelHttpServer, MessageInbox, QuickTunnel, detectLang } from '../../../core/src/index.ts'
+import { Channel, ChannelHttpServer, MessageInbox, createTunnelFromEnv, detectLang, resolveRequestedPort } from '../../../core/src/index.ts'
 import { PiSession } from './session.ts'
 import { channelInboxSink, createChannelMcpServer } from './mcp-server.ts'
 import type { ChannelInboundMessage } from './mcp-server.ts'
@@ -22,11 +22,8 @@ const log = (line: string): void => {
 const env = process.env
 const session = new PiSession({ env })
 const inbox = new MessageInbox<ChannelInboundMessage>()
-const tunnel = new QuickTunnel({
-  binary: env.AI_TALK_CLOUDFLARED_BINARY || undefined,
-  onLog: line => log(`cloudflared: ${line}`),
-})
-const requestedPort = Number(env.AI_TALK_PORT ?? 0) || 0
+const tunnel = createTunnelFromEnv(env, { onLog: line => log(`cloudflared: ${line}`) })
+const requestedPort = resolveRequestedPort(env)
 const channel = new Channel({
   session,
   sink: channelInboxSink(inbox, log),

@@ -101,8 +101,48 @@ bun <홈>/app/packages/adapters/register.ts <auto|claude|codex|pi>
 - 문제가 생기면 에이전트의 stderr 로그에 `ai-talk channel:` 줄이 남는다.
 
 - 인터넷 주소는 밖에서 응답하는 것을 확인한 뒤에 나온다(보통 10–30초, 최대 120초).
+- Quick Tunnel 주소가 등록되기까지 Cloudflare 쪽 지연(`NXDOMAIN`)이 잦으면 아래 Named Tunnel 을 쓰면 주소가 미리 등록되어 이 지연이 없다.
 
-## 5. 환경 변수
+## 5. Named Tunnel (선택) — Cloudflare 주소 등록 지연 없애기
+
+이 문서를 읽는 AI는 비IT·비개발자 사용자를 대상으로 전문 용어를 풀어 쓰고, 비용·장단점·선택지를 상세하고 친절하게 안내해 사용자가 직접 결정한 뒤에만 다음 단계로 진행하세요.
+
+### 먼저 확인 (1단계로 가기 전)
+
+사용자가 **도메인(domain)**, **클라우드플레어(Cloudflare)**, **터널(tunnel)** 을 전혀 모른다고 가정하고, 쉬운 비유로 먼저 설명하세요.
+
+- **도메인** = `example.com` 처럼 인터넷에서 쓰는 나만의 웹 주소 (집 주소 같은 것)
+- **클라우드플레어** = 그 주소와 보안을 관리해 주는 무료 서비스
+- **터널** = 내 컴퓨터로 안전하게 연결해 주는 통로 (Cloudflare 가 이 통로를 열어 줌)
+
+- Named Tunnel 에는 **Cloudflare 에 연결된 본인 도메인**이 꼭 필요합니다. 도메인이 없으면 아래 Cloudflare 설정을 시작하지 마세요.
+- 비용:
+  - 도메인 구입·갱신: **유료** — 연 약 $10~15 (우리 돈 1~2만 원 정도, 등록처와 `.com` 같은 종류에 따라 다름)
+  - Cloudflare 계정·Named Tunnel·무료 SSL 인증서: **$0 (무료)**
+- AI 는 사용자에게 먼저 이렇게 물어보세요: **"Cloudflare에 연결된 본인 도메인이 있으신가요? (도메인이 없으면 연 1~2만 원 정도 주고 사야 해요.)"**
+  - **없다면**: 대시보드 설정을 시작하지 말고, 다음 중에서 사용자가 고르게 하세요 — (1) 설정 없는 무료 Quick Tunnel 그대로 쓰기(Cloudflare 주소 등록 지연이 가끔 있을 수 있음), (2) 연 1~2만 원 정도로 도메인 사기, (3) 도메인이 있는 지인에게서 사용자 전용 터널 토큰 받기.
+  - **있다면**: 아래 1~5단계를 진행하세요.
+
+### 설정 순서 (도메인이 있을 때)
+
+1. https://one.dash.cloudflare.com (Zero Trust) → **Networks → Tunnels → Create a tunnel** → **Cloudflared** 선택.
+2. 터널을 만든 뒤 화면의 명령에서 **`--token eyJ...` 값만 복사**합니다. `service install` 은 실행하지 마세요(관리자 권한이나 Windows 서비스가 필요 없습니다). **토큰은 채팅에 붙여 넣지 마세요.**
+3. **Public Hostname** 을 추가합니다.
+   - 서브도메인은 **하이픈이 들어간 1단계 서브도메인**을 씁니다. 예: `talk-me.yourdomain.com` (Cloudflare 무료 SSL 이 되도록 `me.talk.yourdomain.com` 같은 2단계는 쓰지 마세요.)
+   - **Service URL 은 반드시 `http://` 로 시작**: `http://127.0.0.1:43100`
+4. 저장소의 스크립트 **맨 위 두 빈 값**을 채워 실행합니다.
+   - `AI_TALK_TUNNEL_TOKEN` = 2단계에서 복사한 토큰(`eyJ...`)
+   - `AI_TALK_PUBLIC_URL` = 3단계 주소(`https://talk-me.yourdomain.com`, 끝에 `/` 없이, `https://` 로 시작)
+   - Windows: `scripts/set-named-tunnel.ps1` 실행 (또는 PowerShell 에서 `[Environment]::SetEnvironmentVariable(...)` 로 사용자 환경 변수 설정)
+   - macOS/Linux: `scripts/set-named-tunnel.sh` 실행
+   - 값을 채운 스크립트 사본은 커밋하지 마세요(저장소 스크립트는 빈 값으로 둡니다).
+5. Claude Code / Codex / Pi 채팅 세션을 껐다가 새로 켜서 새 환경 변수를 읽게 한 뒤, 채팅에 **"비서 연결해 줘"** 라고 말합니다.
+
+- `AI_TALK_PORT` 를 직접 설정하지 않으면 Named Tunnel 을 쓸 때 ai-talk 이 `127.0.0.1:43100` 에 붙습니다. 포트를 바꾸면 Cloudflare Public Hostname 의 Service URL 포트도 같이 바꾸세요.
+- `AI_TALK_TUNNEL_TOKEN` 과 `AI_TALK_PUBLIC_URL` 이 둘 다 있을 때만 Named Tunnel 을 쓰고, 둘 다 없으면 지금처럼 Quick Tunnel 입니다. 한쪽만 있거나 주소가 `https://` 가 아니면 연결을 열 때 설정 오류로 알려 줍니다.
+- 여러 친구·사용자가 각자 자기 도메인으로 터널과 1단계 서브도메인을 따로 만들면 **Cloudflare 계정을 서로 공유하지 않고** 각자 쓸 수 있습니다.
+
+## 6. 환경 변수
 
 | 변수 | 기본값 | 설명 |
 |---|---|---|
@@ -112,13 +152,15 @@ bun <홈>/app/packages/adapters/register.ts <auto|claude|codex|pi>
 | `AI_TALK_CLOUDFLARED_AUTO_INSTALL` | `1` | `0` 이면 자동 다운로드 안 함 |
 | `AI_TALK_ALLOW_UNVERIFIED_CLOUDFLARED` | (없음) | `1` 이면 SHA-256 을 못 구해도 설치(권장 안 함) |
 | `AI_TALK_LANG` | 시스템 로캘 | 안내문 언어 `ko` / `en` |
-| `AI_TALK_PORT` | `0`(빈 포트) | 로컬 127.0.0.1 HTTP 포트 |
+| `AI_TALK_TUNNEL_TOKEN` | (없음) | Cloudflare Named Tunnel 토큰. `AI_TALK_PUBLIC_URL` 과 둘 다 있으면 Quick Tunnel 대신 Named Tunnel 을 씀 |
+| `AI_TALK_PUBLIC_URL` | (없음) | Named Tunnel 공개 주소(`https://…`). Cloudflare Public Hostname 이 `http://127.0.0.1:43100` 을 가리켜야 함 |
+| `AI_TALK_PORT` | `0`(빈 포트), Named Tunnel 사용 시 `43100` | 로컬 127.0.0.1 HTTP 포트 (직접 지정하면 그 값을 씀) |
 | `AI_TALK_MAX_WAIT` | `25`(최대 50) | `/events` 롱폴링 최대 초 |
 | `AI_TALK_UPDATE_CHECK` | `1` | `0` 이면 새 버전을 확인하지 않음 |
 | `AI_TALK_AUTO_UPDATE` | (없음) | `1` 이면 새 버전을 묻지 않고 뒤에서 설치한 뒤 다시 시작하라고 안내 |
 | `AI_TALK_LOCAL` | (없음) | `1` 이면 항상 local 모드(터널 없음) |
 
-## 6. 제거
+## 7. 제거
 
 먼저 "비서 연결 끊어 줘"로 연결을 끊고 ai-talk 을 쓰는 에이전트 세션을 모두 끝낸다.
 
@@ -156,3 +198,4 @@ With `AI_TALK_AGENT=auto` (or `claude`, `codex`, `pi`) the installer also instal
 then tell the user the sentence printed under `TELL THE USER`.
 New versions are looked for when a chat starts and when an assistant is connected; update only after the user agreed in the chat (`AI_TALK_AUTO_UPDATE=1` skips the question, `AI_TALK_UPDATE_CHECK=0` turns the look off). Details: `docs/setup/`.
 Uninstall: `app/uninstall.ps1` / `app/uninstall.sh` (`-DryRun` / `--dry-run` shows what would be removed).
+Optional Named Tunnel (needs your own domain connected to Cloudflare; Cloudflare account, Named Tunnel and SSL are free, the domain costs ~$10–15/yr): fill `AI_TALK_TUNNEL_TOKEN` and `AI_TALK_PUBLIC_URL` at the top of `scripts/set-named-tunnel.ps1` / `.sh` and run it (Cloudflare Public Hostname -> `http://127.0.0.1:43100`). See section 5 above.

@@ -19,7 +19,17 @@
  */
 
 import { randomBytes } from 'node:crypto'
-import { Channel, ChannelHttpServer, QuickTunnel, checkForUpdate, detectLang, updateHowTo, updateLine } from '../../../core/src/index.ts'
+import {
+  Channel,
+  ChannelHttpServer,
+  checkForUpdate,
+  createTunnelFromEnv,
+  detectLang,
+  openFailedText,
+  resolveRequestedPort,
+  updateHowTo,
+  updateLine,
+} from '../../../core/src/index.ts'
 import type { Tunnel, UpdateState } from '../../../core/src/index.ts'
 import { sanitizeTerminal } from '../src/bridge-cli.ts'
 import { piShortId, sanitizePiProject } from '../src/session.ts'
@@ -379,9 +389,7 @@ export function createAiTalkExtension(options: AiTalkExtensionOptions = {}): (pi
 
     const create = (ctx: PiContext): Live => {
       const sessionId = piShortId(ctx.sessionManager.getSessionId())
-      const tunnel = options.createTunnel
-        ? options.createTunnel()
-        : new QuickTunnel({ binary: env.AI_TALK_CLOUDFLARED_BINARY || undefined })
+      const tunnel = options.createTunnel ? options.createTunnel() : createTunnelFromEnv(env)
       const channel: Channel = new Channel({
         session: {
           agent: 'pi-agent',
@@ -421,7 +429,7 @@ export function createAiTalkExtension(options: AiTalkExtensionOptions = {}): (pi
           },
         },
       })
-      const server = new ChannelHttpServer(channel, { host: '127.0.0.1', port: Number(env.AI_TALK_PORT ?? 0) || 0 })
+      const server = new ChannelHttpServer(channel, { host: '127.0.0.1', port: resolveRequestedPort(env) })
       const l: Live = { ctx, channel, server, queue: [], turn: null, connected: false, timer: null, expiry: null, invite: null }
       return l
     }
@@ -453,7 +461,12 @@ export function createAiTalkExtension(options: AiTalkExtensionOptions = {}): (pi
         // Disconnected or session changed while it was opening.
         if (live !== l) return cancelled
         if (!opened.ok) {
-          if (opened.stage !== 'mode') return await fail(opened.detail, true)
+          if (opened.stage !== 'mode') {
+            const message = openFailedText(opened, lang)
+            notify(l, message, 'error')
+            await teardown('user_closed')
+            return { ok: false, message }
+          }
           const message = t('이미 다른 방식으로 연결을 열어 두어 그대로 두었습니다. 바꾸려면 먼저 "비서 연결 끊어 줘"라고 해 주세요.', 'A connection is already open in the other way and was left as it is. Disconnect first to change it.')
           notify(l, message, 'warning')
           return { ok: false, message }

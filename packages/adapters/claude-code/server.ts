@@ -21,22 +21,22 @@ import {
   Channel,
   ChannelHttpServer,
   MessageInbox,
-  QuickTunnel,
   checkForUpdate,
+  createTunnelFromEnv,
   detectLang,
   openFailedText,
   openedText,
+  resolveRequestedPort,
   updateHowTo,
   updateLine,
   type InboundMeta,
-  type QuickTunnelOptions,
   type StatusEvent,
 } from '../../core/src/index.ts'
 import { ClaudeCodeSession } from './claude-session.ts'
 import { mailFile, removeState, sweep, writeState } from './mailbox.ts'
 
 const NAME = 'ai-talk'
-const VERSION = '0.4.0'
+const VERSION = '0.5.0'
 const log = (s: string): void => {
   process.stderr.write(`${NAME} channel: ${s}\n`)
 }
@@ -79,12 +79,9 @@ const mcp = new Server(
 )
 
 // ── core: channel (HTTP protocol + pairing + security) on a local 127.0.0.1 port,
-//         public address through Cloudflare Quick Tunnel (cloudflared auto-installed when missing).
-const tunnelOptions: QuickTunnelOptions = {
-  binary: env.AI_TALK_CLOUDFLARED_BINARY || undefined,
-  onLog: line => log(`cloudflared: ${line}`),
-}
-const tunnel = new QuickTunnel(tunnelOptions)
+//         public address through Cloudflare Quick Tunnel (default) or Named Tunnel when
+//         AI_TALK_TUNNEL_TOKEN and AI_TALK_PUBLIC_URL are both set.
+const tunnel = createTunnelFromEnv(env, { onLog: line => log(`cloudflared: ${line}`) })
 
 const inbox = new MessageInbox<{ content: string; meta: InboundMeta }>()
 let newest = 0
@@ -141,7 +138,7 @@ const sink = {
   },
 }
 
-const requestedPort = Number(env.AI_TALK_PORT ?? env.REMOTE_ASSISTANT_PORT ?? 0) || 0
+const requestedPort = resolveRequestedPort(env, env.AI_TALK_PORT ?? env.REMOTE_ASSISTANT_PORT)
 const channelOptions = {
   session,
   sink,
@@ -272,7 +269,7 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
             `Valid for: ${opened.seconds} seconds (single use, voided after ${channel.maxCodeTries} wrong attempts)`,
             opened.local
               ? 'Scope: this PC only (no tunnel)'
-              : 'Scope: Cloudflare Quick Tunnel is on — this address is reachable from the internet until the channel closes',
+              : `Scope: ${opened.tunnelKind === 'named-tunnel' ? 'Cloudflare Named Tunnel' : 'Cloudflare Quick Tunnel'} is on — this address is reachable from the internet until the channel closes`,
             ...(opened.warning ? ['Warning: an assistant is already connected. When the new code is used, the current connection is cut.'] : []),
           ].join('\n') +
             forClaude(

@@ -61,7 +61,9 @@ export function formatOpenResult(opened: Extract<Awaited<ReturnType<Channel['ope
     `Address: ${opened.address}`,
     `Code: ${opened.code}`,
     `Valid for: ${opened.seconds} seconds (single use, voided after 3 wrong attempts)`,
-    opened.local ? 'Scope: this PC only (no tunnel)' : 'Scope: Cloudflare Quick Tunnel is on — reachable from the internet until the channel closes',
+    opened.local
+      ? 'Scope: this PC only (no tunnel)'
+      : `Scope: ${opened.tunnelKind === 'named-tunnel' ? 'Cloudflare Named Tunnel' : 'Cloudflare Quick Tunnel'} is on — reachable from the internet until the channel closes`,
     ...(opened.warning ? ['Warning: an assistant is already connected. When the new code is used, the current connection is cut.'] : []),
   ].join('\n')
 }
@@ -136,7 +138,7 @@ export function createChannelMcpServer(options: ChannelMcpOptions): ChannelMcpSe
   ].join('\n')
 
   const server = new Server(
-    { name: 'ai-talk', version: '0.4.0' },
+    { name: 'ai-talk', version: '0.5.0' },
     { capabilities: { tools: {} }, instructions },
   )
 

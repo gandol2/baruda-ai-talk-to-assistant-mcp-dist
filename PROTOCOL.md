@@ -29,6 +29,9 @@ This address is a temporary Cloudflare Quick Tunnel URL (https://<random>.tryclo
 <!-- local -->
 This address (http://127.0.0.1:…) is reachable only from the PC that runs the coding agent: no tunnel is open. An assistant on another machine or in the cloud cannot reach it; tell the user to open the channel without local mode. It works only while the channel is open and changes every time the channel is opened — never reuse an old address. If it stops answering, the channel is gone: stop and ask the user for a new invite.
 <!-- /local -->
+<!-- named -->
+This address is a Cloudflare Named Tunnel address (a fixed https hostname). It works only while the channel is open — never reuse an old invite. If it stops answering (connection error, 502, 530), the tunnel or channel is gone: stop and ask the user for a new invite.
+<!-- /named -->
 
 Your `guide_key` for this connection is: `{guide_key}`
 

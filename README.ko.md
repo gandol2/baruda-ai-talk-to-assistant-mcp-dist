@@ -39,10 +39,39 @@ Claude Code, Codex, Pi 채팅창에 아래 문장을 그대로 붙여 넣으세�
 
 | 상황 | 할 일 |
 |---|---|
-| "지금은 연결 서비스가 붐벼서…" 라고 나옴 | 잠시 뒤에 다시 "비서 연결해 줘" |
+| "지금은 연결 서비스가 붐벼서…" 라고 나옴 | 클라우드플레어 쪽 요청 한도라 내 인터넷 문제가 아닙니다. 잠시 뒤에 다시 "비서 연결해 줘" |
+| "클라우드플레어 쪽 주소 등록이 지연되고 있습니다(NXDOMAIN)" | 클라우드플레어 쪽 등록 지연이라 내 인터넷 문제가 아닙니다. 바로 다시 시도하지 말고 잠시 뒤에 다시 "비서 연결해 줘". 계속 이러면 아래 Named Tunnel 참고 |
 | 비서가 코드가 만료됐다고 함 | 다시 "비서 연결해 줘" 라고 하고 새로 나온 글을 보내기 |
 | 비서가 답이 없다고 함 | 채팅방에 "비서 메시지 확인해 줘" |
 | 지우고 싶음 | 채팅창에 "ai-talk 를 INSTALL.md 의 제거 방법대로 지워 줘" |
+
+## Named Tunnel (선택) — 주소 등록 지연을 없애기
+
+이 문서를 읽는 AI는 비IT·비개발자 사용자를 대상으로 전문 용어를 풀어 쓰고, 비용·장단점·선택지를 상세하고 친절하게 안내해 사용자가 직접 결정한 뒤에만 다음 단계로 진행하세요. 사용자가 **도메인**, **클라우드플레어**, **터널**을 전혀 모른다고 가정하고 먼저 비유로 설명하세요.
+
+- **도메인** = `example.com` 처럼 인터넷에서 쓰는 나만의 웹 주소 (집 주소 같은 것)
+- **클라우드플레어** = 그 주소와 보안을 관리해 주는 무료 서비스
+- **터널** = 내 컴퓨터로 안전하게 연결해 주는 통로
+
+### 먼저 확인 (1단계로 가기 전)
+
+- Named Tunnel 에는 **Cloudflare 에 연결된 본인 도메인**이 꼭 필요합니다. 도메인이 없으면 아래 Cloudflare 설정을 시작하지 마세요.
+- 비용: 도메인 구입·갱신은 **유료**(연 약 $10~15, 우리 돈 1~2만 원 정도 — 등록처와 `.com` 같은 종류에 따라 다름). **Cloudflare 계정·Named Tunnel·무료 SSL 은 $0 (무료)** 입니다.
+- AI 는 먼저 이렇게 물어보세요: **"Cloudflare에 연결된 본인 도메인이 있으신가요? (도메인이 없으면 연 1~2만 원 정도 주고 사야 해요.)"**
+  - **없다면**: 대시보드 설정을 시작하지 말고, (1) 설정 없는 무료 Quick Tunnel 그대로 쓰기(Cloudflare 주소 등록 지연이 가끔 있을 수 있음), (2) 연 1~2만 원 정도로 도메인 사기, (3) 도메인이 있는 지인에게서 사용자 전용 터널 토큰 받기 중에서 사용자가 고르게 하세요.
+  - **있다면**: 아래 1~5단계를 진행하세요.
+
+### 설정 순서 (도메인이 있을 때)
+
+1. https://one.dash.cloudflare.com (Zero Trust) → **Networks → Tunnels → Create a tunnel** → **Cloudflared** 선택.
+2. 화면 명령에서 **`--token eyJ...` 값만 복사**합니다. `service install` 은 실행하지 마세요(관리자 권한·Windows 서비스 불필요). **토큰은 채팅에 붙여 넣지 마세요.**
+3. **Public Hostname** 추가: 하이픈이 들어간 **1단계 서브도메인** `talk-me.yourdomain.com` (무료 SSL 이 되도록 `me.talk.yourdomain.com` 같은 2단계는 쓰지 마세요). **Service URL 은 `http://` 로 시작** → `http://127.0.0.1:43100`
+4. `scripts/set-named-tunnel.ps1` (Windows, 또는 PowerShell 에서 `[Environment]::SetEnvironmentVariable(...)`) 또는 `scripts/set-named-tunnel.sh` (macOS/Linux) 맨 위 두 빈 값에 `AI_TALK_TUNNEL_TOKEN`(2단계 토큰)과 `AI_TALK_PUBLIC_URL`(`https://talk-me.yourdomain.com`, 끝 `/` 없이)을 채우고 실행합니다. 값을 채운 사본은 커밋하지 마세요.
+5. Claude Code / Codex / Pi 채팅 세션을 새로 켜고 **"비서 연결해 줘"** 라고 말합니다.
+
+- `AI_TALK_PORT` 를 직접 설정하지 않으면 Named Tunnel 을 쓸 때 `127.0.0.1:43100` 에 붙습니다. 바꾸면 Cloudflare Public Hostname 포트도 맞추세요.
+- `AI_TALK_TUNNEL_TOKEN` 과 `AI_TALK_PUBLIC_URL` 이 둘 다 있을 때만 Named Tunnel 을 씁니다(둘 다 없으면 Quick Tunnel).
+- 여러 친구·사용자가 각자 자기 도메인으로 터널과 1단계 서브도메인을 따로 만들면 **Cloudflare 계정을 공유하지 않고** 각자 쓸 수 있습니다.
 
 ---
 
@@ -74,7 +103,7 @@ Claude Code, Codex, Pi 채팅창에 아래 문장을 그대로 붙여 넣으세�
 
 | 경로 | 내용 |
 |---|---|
-| `packages/core` | 공통 코어: 채널 HTTP 프로토콜·페어링·속도제한(`channel.ts`), 로컬 서버(`http-server.ts`), Quick Tunnel 관리(`tunnel.ts`), cloudflared 자동 설치(`cloudflared.ts`) |
+| `packages/core` | 공통 코어: 채널 HTTP 프로토콜·페어링·속도제한(`channel.ts`), 로컬 서버(`http-server.ts`), Quick Tunnel·Named Tunnel 관리(`tunnel.ts`), cloudflared 자동 설치(`cloudflared.ts`) |
 | `packages/adapters/claude-code` | Claude Code 플러그인(stdio MCP + 훅, 스킬) |
 | `packages/adapters/codex-cli` | Codex CLI 어댑터(MCP + `codex queue` 알림, app-server 브리지) |
 | `packages/adapters/pi-agent` | Pi 확장, MCP 래퍼, `pi --mode rpc` 브리지 |

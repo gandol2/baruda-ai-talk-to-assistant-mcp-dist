@@ -5,6 +5,7 @@
 
 import { renameHint } from './channel.ts'
 import type { OpenChannelResult } from './channel.ts'
+import type { TunnelProgressStage } from './ready.ts'
 
 type Opened = Extract<OpenChannelResult, { ok: true }>
 type Failed = Extract<OpenChannelResult, { ok: false }>
@@ -50,20 +51,67 @@ export function openedText(opened: Opened, lang: 'ko' | 'en', update = ''): stri
   return lines.join('\n')
 }
 
+function stageWord(stage: TunnelProgressStage | undefined, lang: 'ko' | 'en'): string {
+  const words: Record<TunnelProgressStage, { ko: string; en: string }> = {
+    starting: { ko: '터널 시작', en: 'starting the tunnel' },
+    dns: { ko: 'DNS 주소 확인', en: 'DNS lookup' },
+    http: { ko: '공개 주소 응답 확인', en: 'checking the public address' },
+    ready: { ko: '마무리', en: 'finishing' },
+  }
+  return (words[stage ?? 'starting'] ?? words.starting)[lang]
+}
+
 /** Plain explanation. The technical detail stays in the tool result for the agent. */
 export function openFailedText(failed: Failed, lang: 'ko' | 'en'): string {
-  const busy = /\b429\b|1015|too many/i.test(`${failed.error}\n${failed.detail}`)
+  // Fall back to text sniffing when a caller built the failure without `cause`. A 429 is always "busy".
+  const busy = failed.cause === 'busy' || /\b429\b|1015|too many/i.test(`${failed.error}\n${failed.detail}`)
+  const cause = busy ? 'busy' : (failed.cause ?? 'other')
   if (failed.stage === 'mode') {
     return lang === 'ko'
       ? '이미 다른 방식으로 연결이 열려 있습니다. "비서 연결 끊어 줘"라고 말한 다음 다시 연결해 주세요.'
       : 'A connection of another kind is already open. Say "disconnect my assistant" first, then connect again.'
   }
+  const stage = failed.verifyStage
   if (lang === 'ko') {
-    return busy
-      ? '지금은 연결 서비스가 붐벼서 비서를 연결하지 못했습니다. 잠시 뒤에 "비서 연결해 줘"라고 다시 말해 주세요.'
-      : '비서를 연결하지 못했습니다. 인터넷 연결을 확인한 다음 "비서 연결해 줘"라고 다시 말해 주세요.'
+    switch (cause) {
+      case 'busy':
+        return '클라우드플레어 연결 서비스가 붐비고 있습니다(요청 한도 429). 인터넷 문제가 아니니 잠시 뒤에 "비서 연결해 줘"라고 다시 말해 주세요.'
+      case 'dns_nxdomain':
+        return '클라우드플레어 쪽 주소 등록이 지연되고 있습니다(NXDOMAIN). 인터넷 문제가 아닙니다. 바로 다시 시도하지 말고 잠시 뒤에 "비서 연결해 줘"라고 말해 주세요. 계속 이러면 Named Tunnel 사용을 권합니다.'
+      case 'dns_doh':
+        return '공용 DNS(DoH)에 닿지 못해 주소를 확인하지 못했습니다. 네트워크에서 DNS(HTTPS)가 막혀 있을 수 있으니 다른 네트워크나 Named Tunnel 을 써 보세요.'
+      case 'named_probe':
+        return 'Named Tunnel 주소가 이 채팅에 닿지 못했습니다. AI_TALK_PUBLIC_URL, 터널 토큰, Cloudflare Public Hostname 의 포트(기본 43100)와 로컬 포트가 맞는지 확인해 주세요.'
+      case 'timeout':
+        return `연결이 ${stageWord(stage, 'ko')} 단계에서 정해진 시간 안에 끝나지 않았습니다. 잠시 뒤에 다시 "비서 연결해 줘"라고 말해 주세요.`
+      case 'tunnel_exit':
+        return 'cloudflared 가 실행되지 않았거나 도중에 꺼졌습니다. 잠시 뒤에 다시 "비서 연결해 줘"라고 말해 주세요.'
+      case 'config':
+        return 'Named Tunnel 설정이 잘못되었습니다. AI_TALK_TUNNEL_TOKEN 과 AI_TALK_PUBLIC_URL 을 둘 다 올바르게 넣거나, 둘 다 지워서 기본 연결로 돌아가 주세요.'
+      case 'cancelled':
+        return '비서 연결을 열지 못했습니다. 다시 "비서 연결해 줘"라고 말해 주세요.'
+      default:
+        return '비서를 연결하지 못했습니다. 잠시 뒤에 "비서 연결해 줘"라고 다시 말해 주세요.'
+    }
   }
-  return busy
-    ? 'The connection service is busy, so the assistant could not be connected. Please say "connect my assistant" again a little later.'
-    : 'The assistant could not be connected. Check your internet connection, then say "connect my assistant" again.'
+  switch (cause) {
+    case 'busy':
+      return 'Cloudflare\'s connection service is busy (rate limit 429). This is not your internet connection — please say "connect my assistant" again in a little while.'
+    case 'dns_nxdomain':
+      return 'Cloudflare is still publishing the address (NXDOMAIN), a Cloudflare-side delay — not your internet connection. Do not retry immediately; say "connect my assistant" again in a moment. If this keeps happening, a Named Tunnel is a better fit.'
+    case 'dns_doh':
+      return 'The public DNS (DoH) resolvers could not be reached to look up the address. DNS/HTTPS may be blocked on this network — try another network or a Named Tunnel.'
+    case 'named_probe':
+      return 'The Named Tunnel address did not reach this chat. Check AI_TALK_PUBLIC_URL, the tunnel token, and that the Cloudflare Public Hostname port (default 43100) matches the local port.'
+    case 'timeout':
+      return `Connecting timed out at the ${stageWord(stage, 'en')} stage. Please say "connect my assistant" again in a moment.`
+    case 'tunnel_exit':
+      return 'cloudflared could not start or stopped unexpectedly. Please say "connect my assistant" again in a moment.'
+    case 'config':
+      return 'The Named Tunnel configuration is invalid. Set both AI_TALK_TUNNEL_TOKEN and AI_TALK_PUBLIC_URL correctly, or clear both to go back to the default connection.'
+    case 'cancelled':
+      return 'The assistant could not be connected. Please say "connect my assistant" again.'
+    default:
+      return 'The assistant could not be connected. Please say "connect my assistant" again in a moment.'
+  }
 }

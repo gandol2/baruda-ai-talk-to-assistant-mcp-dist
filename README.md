@@ -39,10 +39,39 @@ Connect my assistant. If the connection feature (ai-talk) is missing, read INSTA
 
 | What you see | What to do |
 |---|---|
-| "The connection service is busy…" | Say "connect my assistant" again a little later |
+| "The connection service is busy…" | Cloudflare rate limit, not your internet. Say "connect my assistant" again a little later |
+| "Cloudflare is still publishing the address (NXDOMAIN)" | Cloudflare-side delay, not your internet. Do not retry immediately; try again in a moment. If it keeps happening, see Named Tunnel below |
 | The assistant says the code expired | Say "connect my assistant" again and send the new text |
 | The assistant gets no answer | Type "check my assistant's messages" in the chat |
 | You want to remove it | Say "remove ai-talk as described in its INSTALL.md" |
+
+## Named Tunnel (optional) — no more address-registration delays
+
+The AI reading this document should assume the user is not technical: explain terms in plain words, walk through the costs, trade-offs and options in detail, and continue only after the user decides. Assume the user may know nothing about a **domain**, **Cloudflare** or a **tunnel**, and explain each with an everyday metaphor first.
+
+- **Domain** = your own home address on the internet, like `example.com`
+- **Cloudflare** = a free service that manages that address and its security
+- **Tunnel** = a safe passage that connects your computer to the internet
+
+### Check first (before Step 1)
+
+- A Named Tunnel needs **your own domain connected to Cloudflare**. Without a domain, do NOT start the Cloudflare dashboard setup below.
+- Cost: the domain purchase/renewal is **paid** (~$10–15 per year, varies by registrar and TLD such as `.com`). The **Cloudflare account, Named Tunnel and free SSL are $0 (free)**.
+- The AI should ask upfront: **"Do you have your own domain connected to Cloudflare? (Without a domain, one costs about $10–15 per year.)"**
+  - **No**: do not walk through the dashboard. Let the user choose: (1) stay on the free Quick Tunnel (no setup, but Cloudflare DNS delays can happen), (2) buy a domain (~$10–15/yr), or (3) get a per-user tunnel token from someone who has a domain.
+  - **Yes**: continue with Steps 1–5.
+
+### Steps (when the user has a domain)
+
+1. https://one.dash.cloudflare.com (Zero Trust) → **Networks → Tunnels → Create a tunnel** → **Cloudflared**.
+2. From the command shown, copy ONLY the **`--token eyJ...`** value. Do NOT run `service install` (no admin rights or Windows service needed). **Never paste the token in chat.**
+3. Add a **Public Hostname**: use a **1-level subdomain with a hyphen**, e.g. `talk-me.yourdomain.com` (NOT `me.talk.yourdomain.com` — so Cloudflare's free SSL works). The **Service URL must start with `http://`** → `http://127.0.0.1:43100`
+4. Fill the two empty variables at the very top of `scripts/set-named-tunnel.ps1` (Windows — or set them with `[Environment]::SetEnvironmentVariable(...)` in PowerShell) or `scripts/set-named-tunnel.sh` (macOS/Linux) and run it: `AI_TALK_TUNNEL_TOKEN` (the Step 2 token) and `AI_TALK_PUBLIC_URL` (`https://talk-me.yourdomain.com`, starting with `https://`, no trailing slash). Never commit a filled-in copy.
+5. Restart the Claude Code / Codex / Pi chat session so the new environment variables apply, then say **"connect my assistant"**.
+
+- When `AI_TALK_PORT` is not set, ai-talk listens on `127.0.0.1:43100` for a Named Tunnel. If you change the port, change the Cloudflare Public Hostname port to match.
+- Named Tunnel is used only when BOTH `AI_TALK_TUNNEL_TOKEN` and `AI_TALK_PUBLIC_URL` are set; with neither, Quick Tunnel stays the default.
+- Several friends/users can each create their own tunnel and 1-level subdomain with their own domain, **without sharing Cloudflare account access**.
 
 ---
 

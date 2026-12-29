@@ -15,7 +15,7 @@
 
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js'
-import { Channel, MessageInbox } from '../../../core/src/index.ts'
+import { Channel, MessageInbox, openFailedText } from '../../../core/src/index.ts'
 import type { InboundMeta } from '../../../core/src/index.ts'
 import { PiSession } from './session.ts'
 
@@ -61,7 +61,9 @@ export function formatOpenResult(opened: Extract<Awaited<ReturnType<Channel['ope
     `Address: ${opened.address}`,
     `Code: ${opened.code}`,
     `Valid for: ${opened.seconds} seconds (single use, voided after 3 wrong attempts)`,
-    opened.local ? 'Scope: this PC only (no tunnel)' : 'Scope: Cloudflare Quick Tunnel is on — reachable from the internet until the channel closes',
+    opened.local
+      ? 'Scope: this PC only (no tunnel)'
+      : `Scope: ${opened.tunnelKind === 'named-tunnel' ? 'Cloudflare Named Tunnel' : 'Cloudflare Quick Tunnel'} is on — reachable from the internet until the channel closes`,
     ...(opened.warning ? ['Warning: an assistant is already connected. When the new code is used, the current connection is cut.'] : []),
     '',
     'INVITE — show these lines to the user word for word in one fenced code block, to paste to their assistant:',
@@ -100,7 +102,7 @@ export function createChannelMcpServer(options: ChannelMcpOptions): ChannelMcpSe
   ].join('\n')
 
   const server = new Server(
-    { name: 'ai-talk', version: '0.4.0' },
+    { name: 'ai-talk', version: '0.5.0' },
     { capabilities: { tools: {} }, instructions },
   )
 
@@ -219,7 +221,12 @@ export function createChannelMcpServer(options: ChannelMcpOptions): ChannelMcpSe
           } finally {
             clearInterval(progress)
           }
-          if (!opened.ok) return text(`Could not open the channel — ${opened.error}${opened.detail ? `\n${opened.detail.trim()}` : ''}`, true)
+          if (!opened.ok) {
+            return text(
+              `Could not open the channel — ${opened.error}${opened.detail ? `\n${opened.detail.trim()}` : ''}\n\nTell the user exactly this, without technical detail:\n${openFailedText(opened, channel.lang)}`,
+              true,
+            )
+          }
           log(`channel opened: ${opened.address}`)
           return text(formatOpenResult(opened))
         }

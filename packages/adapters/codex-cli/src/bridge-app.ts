@@ -7,7 +7,7 @@
 import { spawnSync } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import type { Interface } from 'node:readline'
-import { Channel, ChannelHttpServer, QuickTunnel, detectLang } from '../../../core/src/index.ts'
+import { Channel, ChannelHttpServer, createTunnelFromEnv, detectLang, resolveRequestedPort } from '../../../core/src/index.ts'
 import type { ChannelOptions, Tunnel } from '../../../core/src/index.ts'
 import { CodexAppServerBridge } from './bridge.ts'
 import type { CodexApprovalRequest } from './bridge.ts'
@@ -251,8 +251,8 @@ export async function startBridgeApp(options: BridgeAppOptions): Promise<BridgeA
     },
   })
 
-  const tunnel = options.tunnel ?? new QuickTunnel({ binary: env.AI_TALK_CLOUDFLARED_BINARY || undefined, onLog: line => log(`cloudflared: ${line}`) })
-  const port = Number(env.AI_TALK_PORT ?? 0) || 0
+  const tunnel = options.tunnel ?? createTunnelFromEnv(env, { onLog: line => log(`cloudflared: ${line}`) })
+  const port = resolveRequestedPort(env)
   const channel = new Channel({
     ...options.channelOptions,
     session,
@@ -289,7 +289,9 @@ export async function startBridgeApp(options: BridgeAppOptions): Promise<BridgeA
     terminal.print(
       [
         '',
-        opened.local ? 'Scope: this PC only (no tunnel)' : 'Scope: Cloudflare Quick Tunnel is on — reachable from the internet until you quit',
+        opened.local
+          ? 'Scope: this PC only (no tunnel)'
+          : `Scope: ${opened.tunnelKind === 'named-tunnel' ? 'Cloudflare Named Tunnel' : 'Cloudflare Quick Tunnel'} is on — reachable from the internet until you quit`,
         `Folder Codex works in: ${printable(options.cwd)}`,
         `Code valid for ${opened.seconds} seconds. Paste this to your assistant:`,
         '',

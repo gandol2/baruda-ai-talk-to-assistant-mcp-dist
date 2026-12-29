@@ -58,7 +58,7 @@ bun ~/.ai-talk-to-assistant-mcp/app/packages/adapters/codex-cli/src/setup.ts
 [mcp_servers.ai-talk]
 command = "bun"
 args = ["--no-env-file", "--config=C:/Users/<you>/AppData/Local/ai-talk-to-assistant-mcp/app/packages/adapters/codex-cli/bunfig.toml", "C:/Users/<you>/AppData/Local/ai-talk-to-assistant-mcp/app/packages/adapters/codex-cli/src/launch.ts"]
-env_vars = ["AI_TALK_LOCAL", "AI_TALK_LANG", "AI_TALK_PORT", "AI_TALK_MAX_WAIT", "AI_TALK_HOME", "AI_TALK_PROJECT", "AI_TALK_SESSION_NAME", "AI_TALK_CLOUDFLARED_BINARY", "CLOUDFLARED_PATH", "AI_TALK_CODEX_BINARY", "CODEX_HOME"]
+env_vars = ["AI_TALK_LOCAL", "AI_TALK_LANG", "AI_TALK_PORT", "AI_TALK_MAX_WAIT", "AI_TALK_HOME", "AI_TALK_UPDATE_CHECK", "AI_TALK_AUTO_UPDATE", "AI_TALK_PROJECT", "AI_TALK_SESSION_NAME", "AI_TALK_CLOUDFLARED_BINARY", "CLOUDFLARED_PATH", "AI_TALK_TUNNEL_TOKEN", "AI_TALK_PUBLIC_URL", "AI_TALK_CODEX_BINARY", "CODEX_HOME"]
 startup_timeout_sec = 30
 tool_timeout_sec = 180
 
