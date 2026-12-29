@@ -22,6 +22,7 @@ import {
   ChannelHttpServer,
   MessageInbox,
   checkForUpdate,
+  createLazyPortBinding,
   createTunnelFromEnv,
   detectLang,
   openFailedText,
@@ -30,13 +31,14 @@ import {
   updateHowTo,
   updateLine,
   type InboundMeta,
+  type LazyPortBinding,
   type StatusEvent,
 } from '../../core/src/index.ts'
 import { ClaudeCodeSession } from './claude-session.ts'
 import { mailFile, removeState, sweep, writeState } from './mailbox.ts'
 
 const NAME = 'ai-talk'
-const VERSION = '0.5.0'
+const VERSION = '0.5.1'
 const log = (s: string): void => {
   process.stderr.write(`${NAME} channel: ${s}\n`)
 }
@@ -139,6 +141,7 @@ const sink = {
 }
 
 const requestedPort = resolveRequestedPort(env, env.AI_TALK_PORT ?? env.REMOTE_ASSISTANT_PORT)
+let portBinding: LazyPortBinding | undefined
 const channelOptions = {
   session,
   sink,
@@ -148,6 +151,8 @@ const channelOptions = {
   lang: LANG,
   log,
   silentNotice: SILENT_NOTICE,
+  // Any close (channel_off, assistant /close, shutdown) releases the local port.
+  onClosed: () => portBinding?.release(),
 }
 const channel = new Channel(channelOptions)
 /** 코어에 markSessionActive 가 있을 때만 부른다. */
@@ -155,6 +160,8 @@ function markActive(): void {
   if (paired && channel.isOpen) (channel as { markSessionActive?: () => void }).markSessionActive?.()
 }
 const httpServer = new ChannelHttpServer(channel, { host: '127.0.0.1', port: requestedPort })
+const binding = createLazyPortBinding({ server: httpServer, channel, log })
+portBinding = binding
 
 mcp.setRequestHandler(ListToolsRequestSchema, async () => ({
   tools: [
@@ -251,8 +258,18 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
         const local = args.local === true || env.AI_TALK_LOCAL === '1' || env.REMOTE_ASSISTANT_LOCAL === '1'
         // Asked at the same time, so it does not add to the waiting.
         const looking = checkForUpdate('claude')
+        // Bind the local port only now (never at MCP startup): another chat may hold it.
+        const bound = await binding.ensure()
+        if (!bound.ok) {
+          return text(
+            `Could not open the channel — ${bound.failure.error}${bound.failure.detail ? `\n${bound.failure.detail.trim()}` : ''}` +
+              forClaude(`Tell the user exactly this, without technical detail and without trying another way:\n\n${openFailedText(bound.failure, LANG)}`),
+            true,
+          )
+        }
         const opened = await channel.openChannel({ seconds: Number.isFinite(seconds) ? seconds : undefined, local })
         if (!opened.ok) {
+          await binding.release()
           return text(
             `Could not open the channel — ${opened.error}${opened.detail ? `\n${opened.detail.trim()}` : ''}` +
               forClaude(`Tell the user exactly this, without technical detail and without trying another way:\n\n${openFailedText(opened, LANG)}`),
@@ -280,6 +297,7 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
       case 'channel_off': {
         const was = channel.isOpen
         await channel.closeChannel('user_closed')
+        await binding.release()
         paired = false
         publish()
         if (was) log('채널 닫힘')
@@ -321,10 +339,10 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
 process.on('unhandledRejection', err => log(`unhandled rejection: ${err}`))
 process.on('uncaughtException', err => log(`uncaught exception: ${err}`))
 
-// ── start: local HTTP first (so the port is known), then MCP over stdio.
+// ── start: MCP over stdio right away; the local HTTP port is bound lazily on channel_on,
+//         so extra chats that never connect never collide on the shared port.
 sweep()
-const bound = await httpServer.start()
-log(`대기 중 (닫힘) — 127.0.0.1:${bound.port}, 세션 ${session.id()}, 프로젝트 ${session.project}`)
+log(`대기 중 (닫힘) — 127.0.0.1:${requestedPort || '자동'} (연결할 때 열림), 세션 ${session.id()}, 프로젝트 ${session.project}`)
 await mcp.connect(new StdioServerTransport())
 
 // 세션이 MCP 연결을 닫으면 터널을 끄고 같이 끝난다.
@@ -344,7 +362,7 @@ async function shutdown(): Promise<void> {
     await channel.closeChannel('session_ended')
   } catch {}
   try {
-    await httpServer.stop()
+    await binding.release()
   } catch {}
   bye()
 }

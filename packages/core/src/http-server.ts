@@ -21,18 +21,29 @@ export interface ChannelHttpServerOptions {
 export class ChannelHttpServer {
   private readonly channel: Channel
   private readonly host: string
-  private readonly requestedPort: number
+  private readonly requestedPortValue: number
   private server: Server | null = null
   private boundPort = 0
 
   constructor(channel: Channel, options: ChannelHttpServerOptions = {}) {
     this.channel = channel
     this.host = options.host ?? '127.0.0.1'
-    this.requestedPort = options.port ?? 0
+    this.requestedPortValue = options.port ?? 0
   }
 
+  /** Bound port, or 0 while not listening. */
   get port(): number {
     return this.boundPort
+  }
+
+  /** True while the HTTP server is listening (lazy binding: false until start() succeeds). */
+  get isBound(): boolean {
+    return this.server !== null
+  }
+
+  /** Port requested at construction (0 = pick any free port). */
+  get requestedPort(): number {
+    return this.requestedPortValue
   }
 
   get hostName(): string {
@@ -54,6 +65,9 @@ export class ChannelHttpServer {
       const onError = (err: Error): void => {
         server.off('listening', onListening)
         this.server = null
+        try {
+          server.close()
+        } catch {}
         reject(err)
       }
       const onListening = (): void => {
@@ -65,7 +79,7 @@ export class ChannelHttpServer {
       }
       server.once('error', onError)
       server.once('listening', onListening)
-      server.listen(this.requestedPort, this.host)
+      server.listen(this.requestedPortValue, this.host)
     })
   }
 
@@ -111,6 +125,7 @@ export class ChannelHttpServer {
     const server = this.server
     if (!server) return Promise.resolve()
     this.server = null
+    this.boundPort = 0
     return new Promise(resolve => {
       let done = false
       const finish = (): void => {

@@ -7,8 +7,8 @@
 import { spawnSync } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import type { Interface } from 'node:readline'
-import { Channel, ChannelHttpServer, createTunnelFromEnv, detectLang, resolveRequestedPort } from '../../../core/src/index.ts'
-import type { ChannelOptions, Tunnel } from '../../../core/src/index.ts'
+import { Channel, ChannelHttpServer, createLazyPortBinding, createTunnelFromEnv, detectLang, resolveRequestedPort } from '../../../core/src/index.ts'
+import type { ChannelOptions, LazyPortBinding, Tunnel } from '../../../core/src/index.ts'
 import { CodexAppServerBridge } from './bridge.ts'
 import type { CodexApprovalRequest } from './bridge.ts'
 import { CodexSession } from './session.ts'
@@ -253,6 +253,7 @@ export async function startBridgeApp(options: BridgeAppOptions): Promise<BridgeA
 
   const tunnel = options.tunnel ?? createTunnelFromEnv(env, { onLog: line => log(`cloudflared: ${line}`) })
   const port = resolveRequestedPort(env)
+  let portBinding: LazyPortBinding | undefined
   const channel = new Channel({
     ...options.channelOptions,
     session,
@@ -262,6 +263,7 @@ export async function startBridgeApp(options: BridgeAppOptions): Promise<BridgeA
     lang: detectLang(env.AI_TALK_LANG),
     forceLocal: options.local === true || env.AI_TALK_LOCAL === '1',
     log,
+    onClosed: () => portBinding?.release(),
     sink: {
       async deliverMessage(content, meta) {
         await bridge.deliver(content, meta)
@@ -277,12 +279,21 @@ export async function startBridgeApp(options: BridgeAppOptions): Promise<BridgeA
     },
   })
   const http = new ChannelHttpServer(channel, { host: '127.0.0.1', port })
+  const binding = createLazyPortBinding({ server: http, channel, env, log })
+  portBinding = binding
 
   async function openChannel(): Promise<boolean> {
     terminal.print('Opening the channel (a public address can take up to 2 minutes)…')
+    const bound = await binding.ensure()
+    if (closing) return false
+    if (!bound.ok) {
+      terminal.print(`Could not open the channel: ${printable(bound.failure.error)}${bound.failure.detail ? `\n${block(bound.failure.detail.trim())}` : ''}`)
+      return false
+    }
     const opened = await channel.openChannel({ seconds: options.seconds })
     if (closing) return false
     if (!opened.ok) {
+      await binding.release()
       terminal.print(`Could not open the channel: ${printable(opened.error)}${opened.detail ? `\n${block(opened.detail.trim())}` : ''}`)
       return false
     }
@@ -310,7 +321,7 @@ export async function startBridgeApp(options: BridgeAppOptions): Promise<BridgeA
         await channel.closeChannel('session_ended')
       } catch {}
       try {
-        await http.stop()
+        await binding.release()
       } catch {}
       await bridge.stop()
       terminal.print('Closed.')
@@ -327,7 +338,6 @@ export async function startBridgeApp(options: BridgeAppOptions): Promise<BridgeA
 
   try {
     if (!closing) await bridge.start()
-    if (!closing) channel.setPort((await http.start()).port)
     if (!closing && !(await openChannel()) && !closing) throw new Error('the channel did not open')
   } catch (err) {
     // A failure caused by our own shutdown is not an error.
@@ -340,7 +350,7 @@ export async function startBridgeApp(options: BridgeAppOptions): Promise<BridgeA
   if (closing) {
     await closing
     await channel.closeChannel('session_ended')
-    await http.stop()
+    await binding.release()
     await bridge.stop()
     return app
   }

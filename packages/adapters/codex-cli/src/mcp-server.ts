@@ -13,7 +13,7 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { Channel, MessageInbox, checkForUpdate, openFailedText, openedText, updateHowTo, updateLine } from '../../../core/src/index.ts'
-import type { InboundMeta, UpdateState } from '../../../core/src/index.ts'
+import type { InboundMeta, LazyPortBinding, UpdateState } from '../../../core/src/index.ts'
 import type { CodexWaker } from './wake.ts'
 
 export interface ChannelInboundMessage {
@@ -36,6 +36,8 @@ export interface ChannelMcpOptions {
   lookForUpdate?: () => Promise<UpdateState | null>
   /** The channel was opened (or got a new code). */
   onOpened?: () => void
+  /** Lazy local-port binding: bound on channel_on, released on channel_off / close. */
+  port?: Pick<LazyPortBinding, 'ensure' | 'release'>
 }
 
 export function channelInboxSink(inbox: MessageInbox<ChannelInboundMessage>, log: (line: string) => void = () => {}, onMessage: () => void = () => {}) {
@@ -138,7 +140,7 @@ export function createChannelMcpServer(options: ChannelMcpOptions): ChannelMcpSe
   ].join('\n')
 
   const server = new Server(
-    { name: 'ai-talk', version: '0.5.0' },
+    { name: 'ai-talk', version: '0.5.1' },
     { capabilities: { tools: {} }, instructions },
   )
 
@@ -215,9 +217,18 @@ export function createChannelMcpServer(options: ChannelMcpOptions): ChannelMcpSe
         case 'channel_on': {
           const secondsRaw = args.seconds
           const seconds = typeof secondsRaw === 'number' ? secondsRaw : Number(secondsRaw ?? undefined)
+          // Bind the local port only now (never at MCP startup): another chat may hold it.
+          const bound = await options.port?.ensure()
+          if (bound && !bound.ok) {
+            return text(
+              `Could not open the channel — ${bound.failure.error}${bound.failure.detail ? `\n${bound.failure.detail.trim()}` : ''}\n\nDo not call channel_on again until the user asks. Tell the user exactly this, without technical detail:\n${openFailedText(bound.failure, channel.lang)}`,
+              true,
+            )
+          }
           const looking = (options.lookForUpdate ?? (() => checkForUpdate('codex')))()
           const opened = await channel.openChannel({ seconds: Number.isFinite(seconds) ? seconds : undefined, local: args.local === true })
           if (!opened.ok) {
+            await options.port?.release()
             return text(
               `Could not open the channel — ${opened.error}${opened.detail ? `\n${opened.detail.trim()}` : ''}\n\nDo not call channel_on again until the user asks. Tell the user exactly this, without technical detail:\n${openFailedText(opened, channel.lang)}`,
               true,
@@ -237,6 +248,7 @@ export function createChannelMcpServer(options: ChannelMcpOptions): ChannelMcpSe
         case 'channel_off': {
           const was = channel.isOpen
           await channel.closeChannel('user_closed')
+          await options.port?.release()
           return text(was ? 'Channel closed. The session token is revoked and the tunnel is off.' : 'The channel was already closed.')
         }
         case 'channel_status': {

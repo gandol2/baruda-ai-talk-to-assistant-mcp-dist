@@ -9,7 +9,8 @@
  */
 
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
-import { Channel, ChannelHttpServer, MessageInbox, checkForUpdate, createTunnelFromEnv, detectLang, resolveRequestedPort } from '../../../core/src/index.ts'
+import { Channel, ChannelHttpServer, MessageInbox, checkForUpdate, createLazyPortBinding, createTunnelFromEnv, detectLang, resolveRequestedPort } from '../../../core/src/index.ts'
+import type { LazyPortBinding } from '../../../core/src/index.ts'
 import { CodexSession } from './session.ts'
 import { channelInboxSink, createChannelMcpServer } from './mcp-server.ts'
 import type { ChannelInboundMessage } from './mcp-server.ts'
@@ -33,6 +34,7 @@ const screen = new ScreenWatch({
 })
 const tunnel = createTunnelFromEnv(env, { onLog: line => log(`cloudflared: ${line}`) })
 const requestedPort = resolveRequestedPort(env)
+let portBinding: LazyPortBinding | undefined
 const channel = new Channel({
   session,
   sink: channelInboxSink(inbox, log, () => void waker.wake()),
@@ -48,8 +50,11 @@ const channel = new Channel({
         : 'The session has not reacted yet. It may still be working. If it stays silent, ask the user to type "check my assistant\'s messages" in the Codex screen.',
   },
   log,
+  // Any close (channel_off, assistant /close, closed screen, shutdown) releases the local port.
+  onClosed: () => portBinding?.release(),
 })
 const httpServer = new ChannelHttpServer(channel, { host: '127.0.0.1', port: requestedPort })
+portBinding = createLazyPortBinding({ server: httpServer, channel, log })
 // A new chat starts this server, and Codex reads the instructions once, now. Waits 1.5 s at most.
 const update = await checkForUpdate('codex')
 const { server } = createChannelMcpServer({
@@ -59,6 +64,7 @@ const { server } = createChannelMcpServer({
   log,
   agentLabel: 'Codex CLI',
   waker,
+  port: portBinding,
   onOpened: () => {
     if (session.threadId && !env.AI_TALK_SESSION_ID) void screen.start(session.threadId).then(n => log(`watching ${n} Codex screen(s)`))
   },
@@ -72,8 +78,9 @@ const { server } = createChannelMcpServer({
 process.on('unhandledRejection', err => log(`unhandled rejection: ${err}`))
 process.on('uncaughtException', err => log(`uncaught exception: ${err}`))
 
-const bound = await httpServer.start()
-log(`waiting (closed) — 127.0.0.1:${bound.port}, session ${session.id()}, project ${session.project}`)
+// The MCP handshake starts right away over stdio; the local port is bound lazily on channel_on,
+// so extra chats that never connect never collide on the shared (Named Tunnel) port.
+log(`waiting (closed) — 127.0.0.1:${requestedPort || 'on demand'}, session ${session.id()}, project ${session.project}`)
 await server.connect(new StdioServerTransport())
 
 let down = false
@@ -87,7 +94,7 @@ async function shutdown(): Promise<void> {
     await channel.closeChannel('session_ended')
   } catch {}
   try {
-    await httpServer.stop()
+    await portBinding?.release()
   } catch {}
   bye()
 }

@@ -13,7 +13,8 @@
 import { dirname, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
-import { Channel, ChannelHttpServer, createTunnelFromEnv, detectLang, resolveRequestedPort } from '../../../core/src/index.ts'
+import { Channel, ChannelHttpServer, createLazyPortBinding, createTunnelFromEnv, detectLang, openFailedText, resolveRequestedPort } from '../../../core/src/index.ts'
+import type { LazyPortBinding } from '../../../core/src/index.ts'
 import { PiRpcBridge } from './rpc-bridge.ts'
 import type { PiDialogAnswer, PiDialogRequest } from './rpc-bridge.ts'
 import { PiSession } from './session.ts'
@@ -169,6 +170,7 @@ export async function runBridge(argv: string[], env: NodeJS.ProcessEnv = process
 
   let shuttingDown = false
   let terminal: Terminal | null = null
+  let portBinding: LazyPortBinding | undefined
   const session = new PiSession({ env, cwd: args.cwd })
   const tunnel = createTunnelFromEnv(env, {
     onLog: line => {
@@ -183,7 +185,7 @@ export async function runBridge(argv: string[], env: NodeJS.ProcessEnv = process
     setTimeout(() => process.exit(code), 15_000).unref()
     print(t('\n정리 중: 채널, 터널, Pi 를 닫습니다.', '\nClosing the channel, the tunnel and Pi.'))
     terminal?.close()
-    for (const step of [() => channel.closeChannel('session_ended'), () => server.stop(), () => bridge.stop(), () => tunnel.stop()]) {
+    for (const step of [() => channel.closeChannel('session_ended'), () => portBinding?.release(), () => bridge.stop(), () => tunnel.stop()]) {
       try {
         await step()
       } catch (err) {
@@ -230,6 +232,7 @@ export async function runBridge(argv: string[], env: NodeJS.ProcessEnv = process
     lang,
     log: env.AI_TALK_DEBUG ? log : () => {},
     maxWaitSeconds: Number(env.AI_TALK_MAX_WAIT ?? 25),
+    onClosed: () => portBinding?.release(),
     sink: {
       deliverMessage: async (content, meta) => {
         print(`\n${t('[어시스턴트 메시지]', '[Message from the assistant]')}\n${quoteBlock(content)}`)
@@ -246,17 +249,26 @@ export async function runBridge(argv: string[], env: NodeJS.ProcessEnv = process
     },
   })
   const server = new ChannelHttpServer(channel, { host: '127.0.0.1', port: resolveRequestedPort(env) })
+  const binding = createLazyPortBinding({ server, channel, env, log })
+  portBinding = binding
 
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK'] as const) process.on(sig, () => void shutdown(0))
 
   try {
     print(t('Pi 를 시작합니다...', 'Starting Pi...'))
     await bridge.start()
-    await server.start()
     if (shuttingDown) return
+    const bound = await binding.ensure()
+    if (shuttingDown) return
+    if (!bound.ok) {
+      log(`${bound.failure.error} ${bound.failure.detail}`)
+      print(t(`비서를 연결하지 못했습니다. ${openFailedText(bound.failure, 'ko')}`, `Could not connect your assistant. ${openFailedText(bound.failure, 'en')}`))
+      return await shutdown(1)
+    }
     const opened = await channel.openChannel({ seconds: args.seconds, local: args.local })
     if (shuttingDown) return
     if (!opened.ok) {
+      await binding.release()
       log(`${opened.error} ${opened.detail}`)
       return await shutdown(1)
     }

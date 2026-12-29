@@ -10,7 +10,8 @@
  */
 
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
-import { Channel, ChannelHttpServer, MessageInbox, createTunnelFromEnv, detectLang, resolveRequestedPort } from '../../../core/src/index.ts'
+import { Channel, ChannelHttpServer, MessageInbox, createLazyPortBinding, createTunnelFromEnv, detectLang, resolveRequestedPort } from '../../../core/src/index.ts'
+import type { LazyPortBinding } from '../../../core/src/index.ts'
 import { PiSession } from './session.ts'
 import { channelInboxSink, createChannelMcpServer } from './mcp-server.ts'
 import type { ChannelInboundMessage } from './mcp-server.ts'
@@ -24,6 +25,7 @@ const session = new PiSession({ env })
 const inbox = new MessageInbox<ChannelInboundMessage>()
 const tunnel = createTunnelFromEnv(env, { onLog: line => log(`cloudflared: ${line}`) })
 const requestedPort = resolveRequestedPort(env)
+let portBinding: LazyPortBinding | undefined
 const channel = new Channel({
   session,
   sink: channelInboxSink(inbox, log),
@@ -32,15 +34,20 @@ const channel = new Channel({
   maxWaitSeconds: Number(env.AI_TALK_MAX_WAIT ?? 25),
   lang: detectLang(env.AI_TALK_LANG),
   log,
+  // Any close (channel_off, assistant /close, shutdown) releases the local port.
+  onClosed: () => portBinding?.release(),
 })
 const httpServer = new ChannelHttpServer(channel, { host: '127.0.0.1', port: requestedPort })
-const { server } = createChannelMcpServer({ channel, inbox, log, agentLabel: 'Pi Agent' })
+const binding = createLazyPortBinding({ server: httpServer, channel, log })
+portBinding = binding
+const { server } = createChannelMcpServer({ channel, inbox, log, agentLabel: 'Pi Agent', port: binding })
 
 process.on('unhandledRejection', err => log(`unhandled rejection: ${err}`))
 process.on('uncaughtException', err => log(`uncaught exception: ${err}`))
 
-const bound = await httpServer.start()
-log(`waiting (closed) — 127.0.0.1:${bound.port}, session ${session.id()}, project ${session.project}`)
+// The MCP handshake starts right away over stdio; the local port is bound lazily on channel_on,
+// so extra chats that never connect never collide on the shared (Named Tunnel) port.
+log(`waiting (closed) — 127.0.0.1:${requestedPort || 'on demand'}, session ${session.id()}, project ${session.project}`)
 await server.connect(new StdioServerTransport())
 
 let down = false
@@ -54,7 +61,7 @@ async function shutdown(): Promise<void> {
     await channel.closeChannel('session_ended')
   } catch {}
   try {
-    await httpServer.stop()
+    await binding.release()
   } catch {}
   bye()
 }

@@ -16,7 +16,7 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { Channel, MessageInbox, openFailedText } from '../../../core/src/index.ts'
-import type { InboundMeta } from '../../../core/src/index.ts'
+import type { InboundMeta, LazyPortBinding } from '../../../core/src/index.ts'
 import { PiSession } from './session.ts'
 
 export interface ChannelInboundMessage {
@@ -32,6 +32,8 @@ export interface ChannelMcpOptions {
   agentLabel?: string
   /** Interval of the progress notifications sent while channel_on is opening. */
   progressIntervalMs?: number
+  /** Lazy local-port binding: bound on channel_on, released on channel_off / close. */
+  port?: Pick<LazyPortBinding, 'ensure' | 'release'>
 }
 
 /** How many times each inbox's connection was reset; a waiting next_message stops when it changes. */
@@ -102,7 +104,7 @@ export function createChannelMcpServer(options: ChannelMcpOptions): ChannelMcpSe
   ].join('\n')
 
   const server = new Server(
-    { name: 'ai-talk', version: '0.5.0' },
+    { name: 'ai-talk', version: '0.5.1' },
     { capabilities: { tools: {} }, instructions },
   )
 
@@ -206,6 +208,14 @@ export function createChannelMcpServer(options: ChannelMcpOptions): ChannelMcpSe
           const secondsRaw = args.seconds
           const seconds = typeof secondsRaw === 'number' ? secondsRaw : Number(secondsRaw ?? undefined)
           await adoptRoots()
+          // Bind the local port only now (never at MCP startup): another chat may hold it.
+          const bound = await options.port?.ensure()
+          if (bound && !bound.ok) {
+            return text(
+              `Could not open the channel — ${bound.failure.error}${bound.failure.detail ? `\n${bound.failure.detail.trim()}` : ''}\n\nTell the user exactly this, without technical detail:\n${openFailedText(bound.failure, channel.lang)}`,
+              true,
+            )
+          }
           // Opening can take up to 2 minutes; progress resets Pi's 60 s default tool timeout.
           const progressToken = req.params._meta?.progressToken
           let ticks = 0
@@ -222,6 +232,7 @@ export function createChannelMcpServer(options: ChannelMcpOptions): ChannelMcpSe
             clearInterval(progress)
           }
           if (!opened.ok) {
+            await options.port?.release()
             return text(
               `Could not open the channel — ${opened.error}${opened.detail ? `\n${opened.detail.trim()}` : ''}\n\nTell the user exactly this, without technical detail:\n${openFailedText(opened, channel.lang)}`,
               true,
@@ -233,6 +244,7 @@ export function createChannelMcpServer(options: ChannelMcpOptions): ChannelMcpSe
         case 'channel_off': {
           const was = channel.isOpen
           await channel.closeChannel('user_closed')
+          await options.port?.release()
           return text(was ? 'Channel closed. The session token is revoked and the tunnel is off.' : 'The channel was already closed.')
         }
         case 'channel_status':

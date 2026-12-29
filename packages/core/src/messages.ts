@@ -88,6 +88,17 @@ export function openFailedText(failed: Failed, lang: 'ko' | 'en'): string {
         return 'cloudflared 가 실행되지 않았거나 도중에 꺼졌습니다. 잠시 뒤에 다시 "비서 연결해 줘"라고 말해 주세요.'
       case 'config':
         return 'Named Tunnel 설정이 잘못되었습니다. AI_TALK_TUNNEL_TOKEN 과 AI_TALK_PUBLIC_URL 을 둘 다 올바르게 넣거나, 둘 다 지워서 기본 연결로 돌아가 주세요.'
+      case 'port_in_use': {
+        const port = failed.portInUse?.port
+        const name = (failed.portInUse?.sessionName ?? '').trim()
+        if (port !== undefined && name) {
+          return `다른 활성 세션(${name})이 로컬 포트 ${port}번을 사용 중입니다. 기존 세션에서 "비서 연결 끊어 줘"라고 하거나 그 창을 닫은 뒤 다시 시도해 주세요.`
+        }
+        if (port !== undefined) {
+          return `로컬 포트 ${port}번이 이미 사용 중입니다. 이전 ai-talk 프로세스나 다른 프로그램이 포트를 잡고 있을 수 있습니다.`
+        }
+        return '로컬 포트가 이미 사용 중입니다. 이전 ai-talk 프로세스나 다른 프로그램이 포트를 잡고 있을 수 있습니다.'
+      }
       case 'cancelled':
         return '비서 연결을 열지 못했습니다. 다시 "비서 연결해 줘"라고 말해 주세요.'
       default:
@@ -109,6 +120,17 @@ export function openFailedText(failed: Failed, lang: 'ko' | 'en'): string {
       return 'cloudflared could not start or stopped unexpectedly. Please say "connect my assistant" again in a moment.'
     case 'config':
       return 'The Named Tunnel configuration is invalid. Set both AI_TALK_TUNNEL_TOKEN and AI_TALK_PUBLIC_URL correctly, or clear both to go back to the default connection.'
+    case 'port_in_use': {
+      const port = failed.portInUse?.port
+      const name = (failed.portInUse?.sessionName ?? '').trim()
+      if (port !== undefined && name) {
+        return `Another active session (${name}) is using local port ${port}. Say "disconnect my assistant" in that session or close its window, then try again.`
+      }
+      if (port !== undefined) {
+        return `Local port ${port} is already in use. An earlier ai-talk process or another program may be holding the port.`
+      }
+      return 'The local port is already in use. An earlier ai-talk process or another program may be holding the port.'
+    }
     case 'cancelled':
       return 'The assistant could not be connected. Please say "connect my assistant" again.'
     default:

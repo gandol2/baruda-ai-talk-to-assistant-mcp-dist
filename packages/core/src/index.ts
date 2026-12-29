@@ -40,7 +40,7 @@ export {
 export { openFailedText, openedText } from './messages.ts'
 export { checkForUpdate, updateHowTo, updateLine } from './update.ts'
 export type { UpdateAgent, UpdateState } from './update.ts'
-export type { ChannelOptions, ChannelStatus, OpenChannelOptions, OpenChannelResult, OpenFailureCause } from './channel.ts'
+export type { ChannelOptions, ChannelStatus, OpenChannelOptions, OpenChannelResult, OpenFailureCause, PortInUseInfo } from './channel.ts'
 
 export { classifyDnsFailure, createTunnelVerifier, PROBE_HEADER, TunnelVerifyError } from './ready.ts'
 export type {
@@ -55,6 +55,22 @@ export type {
 
 export { ChannelHttpServer } from './http-server.ts'
 export type { ChannelHttpServerOptions } from './http-server.ts'
+
+export {
+  bindChannelPort,
+  createLazyPortBinding,
+  defaultIsAlive,
+  defaultReadCommandLine,
+  defaultTerminatePid,
+  portInUseFailure,
+  portLockFile,
+  readPortLock,
+  releaseChannelPort,
+  removePortLock,
+  runtimeDir,
+  writePortLock,
+} from './port-lock.ts'
+export type { ChannelPortServer, LazyPortBinding, PortBindResult, PortInUseFailure, PortLockOptions, PortLockRecord } from './port-lock.ts'
 
 export {
   QuickTunnel,

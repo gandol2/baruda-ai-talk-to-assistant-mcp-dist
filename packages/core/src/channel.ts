@@ -153,6 +153,8 @@ export interface ChannelOptions {
    * activity for afterMs after the first message of a connection, /events gets one `notice` event.
    */
   silentNotice?: { afterMs: number; text: string }
+  /** Called after the channel is closed (any reason) and its tunnel stopped. Adapters release the local port here. */
+  onClosed?: () => void | Promise<void>
   now?: () => number
   randomBytes?: (n: number) => Buffer
   randomInt?: (max: number) => number
@@ -169,6 +171,15 @@ export interface OpenChannelOptions {
   onProgress?: (progress: TunnelProgress) => void
 }
 
+/** Who holds a local port when opening failed with `port_in_use`. */
+export interface PortInUseInfo {
+  port: number
+  /** Set only when another live ai-talk session holds the port (its parent process is alive). */
+  sessionName?: string
+  sessionId?: string
+  agent?: string
+}
+
 /** Why opening failed, kept distinct so the user-facing text does not blame the internet for everything. */
 export type OpenFailureCause =
   | 'busy'
@@ -178,6 +189,7 @@ export type OpenFailureCause =
   | 'timeout'
   | 'tunnel_exit'
   | 'config'
+  | 'port_in_use'
   | 'cancelled'
   | 'other'
 
@@ -199,7 +211,7 @@ export type OpenChannelResult =
       /** 'quick-tunnel', 'named-tunnel', or null for local mode. */
       tunnelKind?: string | null
     }
-  | { ok: false; stage: 'tunnel' | 'mode'; cause?: OpenFailureCause; verifyStage?: TunnelProgressStage; error: string; detail: string }
+  | { ok: false; stage: 'tunnel' | 'mode'; cause?: OpenFailureCause; verifyStage?: TunnelProgressStage; error: string; detail: string; portInUse?: PortInUseInfo }
 
 export interface ChannelStatus {
   open: boolean
@@ -276,6 +288,8 @@ function openFailureLabel(cause: OpenFailureCause, verifyStage: TunnelProgressSt
       return 'cloudflared exited unexpectedly or failed to start'
     case 'config':
       return 'invalid or missing AI_TALK_TUNNEL_TOKEN / AI_TALK_PUBLIC_URL'
+    case 'port_in_use':
+      return 'local port is already in use'
     case 'cancelled':
       return 'cancelled'
     default:
@@ -328,6 +342,7 @@ export class Channel {
   private readonly tunnelTimeoutMs: number
   private readonly seenLimit: number
   private readonly silentNotice: { afterMs: number; text: string } | null
+  private readonly onClosed: (() => void | Promise<void>) | null
   private readonly nowFn: () => number
   private readonly randomBytesFn: (n: number) => Buffer
   private readonly randomIntFn: (max: number) => number
@@ -381,6 +396,7 @@ export class Channel {
     this.tunnelTimeoutMs = options.tunnelTimeoutMs ?? DEFAULT_TUNNEL_TIMEOUT_MS
     this.seenLimit = Math.max(1, options.seenLimit ?? DEFAULT_SEEN_LIMIT)
     this.silentNotice = options.silentNotice ?? null
+    this.onClosed = options.onClosed ?? null
     this.lang = options.lang ?? detectLang(process.env.AI_TALK_LANG ?? process.env.REMOTE_ASSISTANT_LANG)
     this.protocolText = options.protocolText ?? null
     this.nowFn = options.now ?? (() => Date.now())
@@ -791,6 +807,13 @@ export class Channel {
       }
     }
     this.forgetAddress()
+    if (this.onClosed) {
+      try {
+        await this.onClosed()
+      } catch (err) {
+        this.log(`onClosed failed: ${err instanceof Error ? err.message : err}`)
+      }
+    }
   }
 
   /** Forget what the previous connection sent: message ids and instructions not yet read. */

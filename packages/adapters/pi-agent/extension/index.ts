@@ -23,6 +23,7 @@ import {
   Channel,
   ChannelHttpServer,
   checkForUpdate,
+  createLazyPortBinding,
   createTunnelFromEnv,
   detectLang,
   openFailedText,
@@ -30,7 +31,7 @@ import {
   updateHowTo,
   updateLine,
 } from '../../../core/src/index.ts'
-import type { Tunnel, UpdateState } from '../../../core/src/index.ts'
+import type { LazyPortBinding, Tunnel, UpdateState } from '../../../core/src/index.ts'
 import { sanitizeTerminal } from '../src/bridge-cli.ts'
 import { piShortId, sanitizePiProject } from '../src/session.ts'
 
@@ -140,7 +141,7 @@ interface Turn {
 interface Live {
   ctx: PiContext
   channel: Channel
-  server: ChannelHttpServer
+  port: LazyPortBinding
   queue: { messageId: string; content: string }[]
   turn: Turn | null
   connected: boolean
@@ -249,7 +250,7 @@ export function createAiTalkExtension(options: AiTalkExtensionOptions = {}): (pi
       try {
         await l.channel.closeChannel(reason)
       } finally {
-        await l.server.stop()
+        await l.port.release()
       }
     }
 
@@ -430,7 +431,8 @@ export function createAiTalkExtension(options: AiTalkExtensionOptions = {}): (pi
         },
       })
       const server = new ChannelHttpServer(channel, { host: '127.0.0.1', port: resolveRequestedPort(env) })
-      const l: Live = { ctx, channel, server, queue: [], turn: null, connected: false, timer: null, expiry: null, invite: null }
+      const port = createLazyPortBinding({ server, channel, env, log: () => {} })
+      const l: Live = { ctx, channel, port, queue: [], turn: null, connected: false, timer: null, expiry: null, invite: null }
       return l
     }
 
@@ -446,10 +448,17 @@ export function createAiTalkExtension(options: AiTalkExtensionOptions = {}): (pi
         return { ok: false, message }
       }
       try {
-        await l.server.start()
+        // The local port is bound only now (never when Pi starts): another chat may hold it.
+        const bound = await l.port.ensure()
         if (live !== l) {
-          await l.server.stop()
+          await l.port.release()
           return cancelled
+        }
+        if (!bound.ok) {
+          const message = openFailedText(bound.failure, lang)
+          notify(l, message, 'error')
+          await teardown('user_closed')
+          return { ok: false, message }
         }
         const opened = await l.channel.openChannel({
           seconds: command.seconds,
