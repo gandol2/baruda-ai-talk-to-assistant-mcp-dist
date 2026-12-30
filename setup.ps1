@@ -26,6 +26,11 @@ $InstallUrl = 'https://raw.githubusercontent.com/gandol2/baruda-ai-talk-to-assis
 $TokenName = 'AI_TALK_TUNNEL_TOKEN'
 $UrlName = 'AI_TALK_PUBLIC_URL'
 
+if ($env:AI_TALK_HOME) { $HomeDir = $env:AI_TALK_HOME }
+elseif ($env:LOCALAPPDATA) { $HomeDir = Join-Path $env:LOCALAPPDATA 'ai-talk-to-assistant-mcp' }
+else { $HomeDir = Join-Path $env:USERPROFILE 'ai-talk-to-assistant-mcp' }
+$AppDir = Join-Path $HomeDir 'app'
+
 function Mask-Secret([string]$v) {
   if ([string]::IsNullOrWhiteSpace($v)) { return '(없음)' }
   if ($v.Length -le 8) { return '****(' + $v.Length + '자)' }
@@ -68,12 +73,23 @@ function Test-TunnelToken([string]$value) {
   return $t
 }
 
+function Find-Bun() {
+  $cmd = Get-Command bun -ErrorAction SilentlyContinue
+  if ($cmd) { return $cmd.Source }
+  $cands = @()
+  if ($env:BUN_INSTALL) { $cands += (Join-Path $env:BUN_INSTALL 'bin\bun.exe') }
+  $cands += (Join-Path $env:USERPROFILE '.bun\bin\bun.exe')
+  foreach ($c in $cands) { if (Test-Path $c) { return $c } }
+  return $null
+}
+
 Write-Host ''
 Write-Host 'ai-talk setup' -ForegroundColor Cyan
 Write-Host '-------------'
 
 $currentToken = Get-UserValue $TokenName
 $currentUrl = Get-UserValue $UrlName
+$hasTunnel = (-not [string]::IsNullOrWhiteSpace($currentToken)) -and (-not [string]::IsNullOrWhiteSpace($currentUrl))
 
 Write-Host '지금 설정'
 Write-Host ('  터널 토큰 : ' + (Mask-Secret $currentToken))
@@ -84,26 +100,32 @@ if ([string]::IsNullOrWhiteSpace($currentUrl)) {
 }
 Write-Host ''
 
-$newToken = $Token
-$newUrl = $Url
-$useTunnel = $true
-
+# $mode: set = 새 값 저장, quick = 무료 연결로 되돌림(값 지움), keep = 지금 설정 그대로
+$mode = ''
 if ($Quick) {
-  $useTunnel = $false
+  $mode = 'quick'
   Write-Host 'Quick Tunnel 로 되돌립니다 (저장된 터널 설정을 지웁니다).' -ForegroundColor Yellow
-} elseif ([string]::IsNullOrWhiteSpace($newToken) -and [string]::IsNullOrWhiteSpace($newUrl)) {
-  if (-not [string]::IsNullOrWhiteSpace($currentToken) -and -not [string]::IsNullOrWhiteSpace($currentUrl)) {
-    $answer = Read-Host '터널 설정을 바꿀까요? 바꾸려면 y, 그대로 두려면 Enter'
-    $useTunnel = ($answer -match '^[yY]')
-    if (-not $useTunnel) { Write-Host '지금 설정을 그대로 두고 설치를 진행합니다.' }
-  } else {
-    $answer = Read-Host 'Cloudflare Named Tunnel 을 쓸까요? (내 도메인과 터널 토큰이 있을 때만) 쓰려면 y, 무료 기본 연결이면 Enter'
-    $useTunnel = ($answer -match '^[yY]')
-    if (-not $useTunnel) { Write-Host '무료 Quick Tunnel 로 설치합니다. 주소가 열 때마다 바뀝니다.' }
-  }
+} elseif (-not [string]::IsNullOrWhiteSpace($Token) -or -not [string]::IsNullOrWhiteSpace($Url)) {
+  $mode = 'set'
+} elseif ($hasTunnel) {
+  $answer = Read-Host '터널 설정을 바꿀까요? 바꾸려면 y, 그대로 두려면 Enter'
+  if ($answer -match '^[yY]') { $mode = 'set' } else { $mode = 'keep' }
+} else {
+  $answer = Read-Host 'Cloudflare Named Tunnel 을 쓸까요? (내 도메인과 터널 토큰이 있을 때만) 쓰려면 y, 무료 기본 연결이면 Enter'
+  if ($answer -match '^[yY]') { $mode = 'set' } else { $mode = 'quick' }
 }
 
-if ($useTunnel -and ([string]::IsNullOrWhiteSpace($newToken) -or [string]::IsNullOrWhiteSpace($newUrl))) {
+if ($mode -eq 'keep') {
+  Write-Host '지금 설정을 그대로 두고 설치를 진행합니다.' -ForegroundColor Green
+  $env:AI_TALK_TUNNEL_TOKEN = $currentToken
+  $env:AI_TALK_PUBLIC_URL = $currentUrl
+} elseif ($mode -eq 'quick') {
+  Clear-UserValue $TokenName
+  Clear-UserValue $UrlName
+  Write-Host '무료 Quick Tunnel 로 설치합니다. 주소는 연결할 때마다 바뀝니다.' -ForegroundColor Green
+} else {
+  $newToken = $Token
+  $newUrl = $Url
   Write-Host ''
   Write-Host 'Cloudflare 대시보드의 터널 토큰과 공개 주소가 필요합니다.'
   Write-Host '  토큰: Zero Trust > Networks > Tunnels > 내 터널 > 화면의 --token 값'
@@ -123,30 +145,35 @@ if ($useTunnel -and ([string]::IsNullOrWhiteSpace($newToken) -or [string]::IsNul
   }
 
   if ([string]::IsNullOrWhiteSpace($newUrl)) {
-    $hint = if ([string]::IsNullOrWhiteSpace($currentUrl)) { 'https://talk-me.example.com' } else { $currentUrl }
-    $typedUrl = Read-Host ('공개 주소를 입력하세요 (예: ' + $hint + ')')
+    $hint = if ([string]::IsNullOrWhiteSpace($currentUrl)) { 'https://talk-me.example.com' } else { '지금 값: ' + $currentUrl }
+    $typedUrl = Read-Host ('공개 주소를 입력하세요 (' + $hint + ')')
     if ([string]::IsNullOrWhiteSpace($typedUrl)) { $typedUrl = $currentUrl }
     if ([string]::IsNullOrWhiteSpace($typedUrl)) { throw 'public address is empty' }
     $newUrl = $typedUrl
   }
-}
 
-if ($useTunnel) {
   $newToken = Test-TunnelToken $newToken
   $newUrl = Normalize-TunnelUrl $newUrl
   Set-UserValue $TokenName $newToken
   Set-UserValue $UrlName $newUrl
   Write-Host ''
   Write-Host ('저장했습니다.  토큰 ' + (Mask-Secret $newToken) + '  주소 ' + $newUrl) -ForegroundColor Green
-} else {
-  Clear-UserValue $TokenName
-  Clear-UserValue $UrlName
-  Write-Host '저장된 터널 설정을 지웠습니다.' -ForegroundColor Green
 }
 
-$env:AI_TALK_AGENT = $Agent
+# 붙일 에이전트: auto 면 이 컴퓨터에 깔려 있는 Claude Code / Codex / Pi 를 찾는다.
+$targets = @()
+if ($Agent -eq 'auto') {
+  foreach ($name in @('claude', 'codex', 'pi')) {
+    if (Get-Command $name -ErrorAction SilentlyContinue) { $targets += $name }
+  }
+  if ($targets.Count -eq 0) { $targets = @('auto') }
+} else {
+  $targets = @($Agent)
+}
+
+$env:AI_TALK_AGENT = $targets[0]
 Write-Host ''
-Write-Host ('설치를 시작합니다 (에이전트: ' + $Agent + '). 몇 분 걸릴 수 있습니다.')
+Write-Host ('설치를 시작합니다 (에이전트: ' + ($targets -join ', ') + '). 몇 분 걸릴 수 있습니다.')
 
 $tempScript = Join-Path ([IO.Path]::GetTempPath()) ('ai-talk-setup-' + [Guid]::NewGuid().ToString('N') + '.ps1')
 try {
@@ -161,6 +188,26 @@ try {
   if ($LASTEXITCODE -ne 0) { throw ('installer failed (exit ' + $LASTEXITCODE + ')') }
 } finally {
   Remove-Item -Force $tempScript -ErrorAction SilentlyContinue
+}
+
+# 나머지 에이전트도 등록
+if ($targets.Count -gt 1) {
+  $bun = Find-Bun
+  $regTs = Join-Path $AppDir 'packages\adapters\register.ts'
+  $failed = @()
+  foreach ($name in $targets[1..($targets.Count - 1)]) {
+    Write-Host ''
+    Write-Host ('등록: ' + $name)
+    if ($bun) {
+      & $bun $regTs $name
+      if ($LASTEXITCODE -ne 0) { $failed += $name }
+    } else {
+      $failed += $name
+    }
+  }
+  if ($failed.Count -gt 0) {
+    Write-Host ('등록하지 못한 에이전트: ' + ($failed -join ', ')) -ForegroundColor Yellow
+  }
 }
 
 Write-Host ''
