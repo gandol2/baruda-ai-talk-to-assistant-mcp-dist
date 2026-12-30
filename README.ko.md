@@ -7,14 +7,23 @@
 
 ## 처음 한 번
 
-Claude Code, Codex, Pi 채팅창에 아래 문장을 그대로 붙여 넣으세요.
+Windows PowerShell 창을 열고 아래 한 줄을 붙여 넣으세요. 이 파일 하나가 설치·업데이트·터널 키 설정을 모두 합니다.
 
-```
-비서 연결해 줘. 연결 기능(ai-talk)이 없으면 https://github.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist 의 INSTALL.md 를 읽고 먼저 설치해 줘. 막히는 작업은 나에게 허용을 요청해 줘.
+```powershell
+irm https://raw.githubusercontent.com/gandol2/baruda-ai-talk-to-assistant-mcp-dist/main/setup.ps1 -OutFile setup.ps1; powershell -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1
 ```
 
-- **Codex 는 먼저** 채팅창에 `/permissions` 를 입력하고 **1. Ask for approval** 을 고르세요. 그래야 설치할 때 막히지 않고 나에게 물어봅니다.
-- 실행해도 되는지 물으면 내용을 보고 허용하세요. 직접 입력할 명령어는 AI 가 마지막에 알려 주는 한 가지뿐입니다.
+- 물어보는 것에 답하면 나머지는 알아서 합니다. 붙일 에이전트(Claude Code·Codex·Pi)는 **auto** 라서, 이 컴퓨터에 깔려 있는 것을 찾아 등록합니다.
+- 먼저 Cloudflare Named Tunnel을 쓸지 묻습니다. **내 도메인과 터널이 없으면 그냥 Enter**를 누르세요. 무료 기본 연결(Quick Tunnel)로 설치됩니다.
+- Named Tunnel을 쓰면 터널 토큰과 공개 주소를 묻습니다. 토큰은 입력할 때 **화면에 보이지 않고**, 이 컴퓨터의 사용자 설정에만 저장됩니다.
+- 나중에 **같은 파일을 다시 실행**하면 지금 설정을 보여 주고 바꿀지 묻습니다. 무료 연결로 되돌리려면 `-Quick`을 붙이세요.
+
+명령어에 값을 바로 적어 한 번에 끝내려면:
+
+```powershell
+.\setup.ps1 -Token "eyJ..." -Url "https://talk-me.example.com"
+.\setup.ps1 -Agent codex      # auto(기본) | claude | codex | pi
+```
 
 ## 쓸 때마다
 
@@ -27,6 +36,20 @@ Claude Code, Codex, Pi 채팅창에 아래 문장을 그대로 붙여 넣으세�
 - **여러 채팅방**에서 동시에 연결할 수 있습니다. 채팅방마다 따로 "비서 연결해 줘"라고 말하세요.
 - 채팅방이 여러 개면 **이름을 붙여 두세요.** 비서도 같은 이름을 봅니다. Claude Code 와 Codex 는 `/rename 원하는 이름`, Pi 는 `/name 원하는 이름`.
 - 파일 수정 같은 일의 허용은 비서가 아니라 **내가 이 컴퓨터의 채팅방에서** 합니다.
+
+## 설치한 다음, 채팅방에서 이렇게 말하세요
+
+설치가 끝나면 Claude Code·Codex·Pi 채팅방을 **새로 열고** 아래처럼 말합니다.
+
+| 상황 | 채팅방에 이렇게 말합니다 | AI가 이렇게 답해야 합니다 |
+|---|---|---|
+| **Named Tunnel을 설정한 경우** | 비서 연결해 줘 | "지금 연결됐습니다" 하고 비서에게 보낼 글을 보여 줍니다. 주소는 늘 같아서 바로 붙습니다 |
+| **Named Tunnel 없이 기본 연결** | 비서 연결해 줘 | 새 임시 주소를 만들고 연결될 때까지 기다린 뒤 비서에게 보낼 글을 줍니다. "이 주소는 연결할 때마다 바뀝니다"라고 알려 줍니다 |
+| **연결이 지연될 때** | 연결이 아직 안 됐어. 지금 뭘 하면 돼? | "클라우드플레어 쪽 주소 등록이 아직 안 돼서 내 인터넷 문제가 아닙니다. 바로 다시 하지 말고 잠시 뒤에 다시 '비서 연결해 줘'라고 하세요" 라고 답합니다 |
+| 비서가 코드가 만료됐다고 할 때 | 코드가 만료됐대 | 다시 "비서 연결해 줘"를 하게 하고, 새로 나온 글을 비서에게 보내게 합니다 |
+
+- 터널 키나 주소를 바꾸려면 **setup.ps1을 다시 실행**하세요. 지금 설정을 보여 주고 바꿀지 물어봅니다.
+- 설치를 AI에게 부탁하는 방법을 쓰려면 [INSTALL.md](INSTALL.md)를 그대로 따라도 됩니다.
 
 ## 안전
 
@@ -66,7 +89,7 @@ Claude Code, Codex, Pi 채팅창에 아래 문장을 그대로 붙여 넣으세�
 1. https://one.dash.cloudflare.com (Zero Trust) → **Networks → Tunnels → Create a tunnel** → **Cloudflared** 선택.
 2. 화면 명령에서 **`--token eyJ...` 값만 복사**합니다. `service install` 은 실행하지 마세요(관리자 권한·Windows 서비스 불필요). **토큰은 채팅에 붙여 넣지 마세요.**
 3. **Public Hostname** 추가: 하이픈이 들어간 **1단계 서브도메인** `talk-me.yourdomain.com` (무료 SSL 이 되도록 `me.talk.yourdomain.com` 같은 2단계는 쓰지 마세요). **Service URL 은 `http://` 로 시작** → `http://127.0.0.1:43100`
-4. `scripts/set-named-tunnel.ps1` (Windows, 또는 PowerShell 에서 `[Environment]::SetEnvironmentVariable(...)`) 또는 `scripts/set-named-tunnel.sh` (macOS/Linux) 맨 위 두 빈 값에 `AI_TALK_TUNNEL_TOKEN`(2단계 토큰)과 `AI_TALK_PUBLIC_URL`(`https://talk-me.yourdomain.com`, 끝 `/` 없이)을 채우고 실행합니다. 값을 채운 사본은 커밋하지 마세요.
+4. Windows 는 **setup.ps1을 다시 실행**해 바꿈을 고른 뒤 2단계 토큰과 `https://talk-me.yourdomain.com`(끝 `/` 없이)을 입력하세요. 한 줄로는 `.\setup.ps1 -Token "<2단계 토큰>" -Url "https://talk-me.yourdomain.com"` 입니다. macOS/Linux 는 `scripts/set-named-tunnel.sh` 를 씁니다. 토큰을 채운 파일은 커밋하지 마세요.
 5. Claude Code / Codex / Pi 채팅 세션을 새로 켜고 **"비서 연결해 줘"** 라고 말합니다.
 
 - `AI_TALK_PORT` 를 직접 설정하지 않으면 Named Tunnel 을 쓸 때 `127.0.0.1:43100` 에 붙습니다. 바꾸면 Cloudflare Public Hostname 포트도 맞추세요.
