@@ -2,7 +2,7 @@
   "mcpServers": {
     "ai-talk": {
       "command": "bun",
-      "args": ["run", "--cwd", "${CLAUDE_PLUGIN_ROOT}", "--shell=bun", "--silent", "start"]
+      "args": ["--smol", "${CLAUDE_PLUGIN_ROOT}/../mcp.ts", "claude"]
     }
   }
 }

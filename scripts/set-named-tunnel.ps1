@@ -8,7 +8,8 @@ $AI_TALK_PUBLIC_URL = ""
 # How to use:
 #   1) Fill in the two values right above.
 #   2) Run this script:  powershell -ExecutionPolicy Bypass -File .\scripts\set-named-tunnel.ps1
-#   3) Close and reopen Codex / Claude Code / Pi (and the terminal) so the new variables apply.
+#   ai-talk is restarted with the new values at once; open connections end.
+#   Several PCs: one tunnel (token) and one hostname PER PC. The same token on two PCs breaks connections.
 #
 # Cloudflare dashboard:
 #   Zero Trust -> Networks -> Tunnels -> (your tunnel) -> Public Hostname
@@ -69,7 +70,30 @@ try {
   Write-Host "  token  : $(Mask-Secret $token)"
   Write-Host "  port   : $portShown"
   Write-Host ""
-  Write-Host "Next: close and reopen the terminal, then restart Codex / Claude Code / Pi."
+
+  # The installed app, not this copy of the repository.
+  if ($env:AI_TALK_HOME) { $homeDir = $env:AI_TALK_HOME }
+  elseif ($env:LOCALAPPDATA) { $homeDir = Join-Path $env:LOCALAPPDATA 'ai-talk-to-assistant-mcp' }
+  else { $homeDir = Join-Path $env:USERPROFILE 'ai-talk-to-assistant-mcp' }
+  $startScript = Join-Path $homeDir 'app\packages\daemon\src\start.ts'
+  $bunRoot = if ($env:BUN_INSTALL) { $env:BUN_INSTALL } else { Join-Path $env:USERPROFILE '.bun' }
+  $bunCommand = Get-Command bun -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+  $bun = if ($bunCommand) { $bunCommand.Source } else { Join-Path $bunRoot 'bin\bun.exe' }
+  if (-not (Test-Path -LiteralPath $startScript)) {
+    Write-Host "ai-talk is not installed yet. Install it from a new terminal; it will use these values."
+  } else {
+    Write-Host "Restarting ai-talk with the new values. Open connections end."
+    $restarted = $false
+    try {
+      # Windows PowerShell 5.1 treats stderr text as an error with 'Stop'.
+      $ErrorActionPreference = 'Continue'
+      & $bun $startScript --restart
+      $restarted = $LASTEXITCODE -eq 0
+    } catch { Write-Host "  $($_.Exception.Message)" }
+    finally { $ErrorActionPreference = 'Stop' }
+    if ($restarted) { Write-Host "Next: ask for a new connection in your chat (say: connect my assistant)." }
+    else { Write-Host "ai-talk could not be restarted. Restart this PC to apply the new values." -ForegroundColor Yellow }
+  }
   Write-Host "Cloudflare Public Hostname must point at http://127.0.0.1:43100 (or your AI_TALK_PORT)."
 }
 catch {

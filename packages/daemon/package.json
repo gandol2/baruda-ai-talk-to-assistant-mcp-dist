@@ -1,0 +1,8 @@
+{
+  "name": "ai-talk-daemon",
+  "version": "0.6.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "The one resident ai-talk process of a PC: holds the channels of every Claude Code, Codex and Pi session."
+}

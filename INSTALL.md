@@ -37,6 +37,15 @@
 | 기준 홈(기본값) | macOS/Linux `~/.ai-talk-to-assistant-mcp` · Windows `%LOCALAPPDATA%\ai-talk-to-assistant-mcp` (환경 변수 `AI_TALK_HOME` 으로 변경) |
 | 실행 번들 | `<홈>/app/` (공개 배포 저장소 `baruda-ai-talk-to-assistant-mcp-dist` 의 `main` 번들) |
 | cloudflared | `<홈>/bin/cloudflared` (Windows `bin\cloudflared.exe`) |
+| 실행 중 쓰는 파일 | `<홈>/runtime/` — `control.header`(이 PC 안에서만 쓰는 비밀 키, 공유 금지), `daemon.pid`(프로그램이 켜져 있다는 표시), `mcp-*.init`·`mcp-*.tools`(도구 목록), `daemon.log`, `cloudflared.json` |
+
+**구조**: PC 마다 백그라운드 프로그램 하나(`packages/daemon`)가 모든 Claude Code·Codex·Pi 채팅방을 맡는다. Claude Code 와 Codex 는 채팅방마다 아주 작은 전달 스크립트(`packages/adapters/mcp.sh`, sh + curl)만 띄우고, 이것이 도구 호출을 프로그램에 넘긴다. Windows 에 Git Bash 가 없으면 같은 일을 하는 `mcp.ts` 를 Bun 으로 띄우므로 **채팅방마다 Bun 이 하나씩** 생긴다.
+- 제어 포트 `127.0.0.1:43110`: 채팅방과 이 프로그램이 이야기하는 곳. 터널에 연결되지 않으며, 웹페이지의 요청은 거절한다.
+- 공개 포트 `127.0.0.1:43100`(Named Tunnel) 또는 빈 포트(Quick Tunnel): 채팅방이 연결돼 있을 때만 열린다. 여러 채팅방이 포트와 cloudflared 하나를 함께 쓰고, 주소 뒤의 경로로 구분한다.
+- 세 에이전트 모두 비서 연결을 처음 부탁할 때 프로그램을 켠다(재부팅 뒤에도 같다). 로그인 시 자동 시작은 없고 관리자 권한도 필요 없다.
+- 연결된 채팅방이 없는 채로 30분(`AI_TALK_IDLE_MINUTES`)이 지나면 스스로 꺼진다.
+- 채팅방을 닫거나 비우면(Claude Code `/clear`, Pi `/new`) 그 채팅방의 연결만 끊긴다.
+- 직접 다루기: `bun <홈>/app/packages/daemon/src/start.ts`(켜기) · `--stop`(끄기) · `--restart`(다시 시작, 연결이 끊김) · `--refresh`(연결된 채팅방이 없을 때 다시 시작).
 
 ## 1. 설치
 
@@ -63,8 +72,11 @@ powershell -ExecutionPolicy Bypass -File $env:TEMP\ai-talk-dist\install.ps1
 1. 번들을 `<홈>/app/` 에 푼다.
 2. `cloudflared` 를 `<홈>/bin/` 에 준비한다 — 이미 있으면 그대로, 없으면 GitHub Releases(cloudflare/cloudflared)에서
    OS/아키텍처에 맞는 공식 파일을 받아 **SHA-256(자산 digest)** 검증 후 설치한다(관리자 권한 불필요).
-3. `bun` 이 있으면 `<홈>/app` 에서 의존성(`@modelcontextprotocol/sdk`, `zod`)을 설치한다.
-4. `app/` 만 새 번들로 교체한다. 업데이트도 같은 명령이다. Windows 에서 열린 세션이 `app/` 을 쓰고 있으면 지우지 않고 덮어쓰므로, 끝나면 에이전트 세션을 다시 시작한다(Claude Code `/reload-plugins`, Pi `/reload`, Codex 는 종료 후 다시 켜기). 그때 열려 있던 비서 연결은 끊긴다.
+3. `app/` 만 새 번들로 교체한다. 업데이트도 같은 명령이다. Windows 에서 `app/` 을 쓰는 프로그램이 있으면 지우지 않고 덮어쓴다. 받아야 할 npm 패키지는 없고 [Bun](https://bun.sh) 만 있으면 된다.
+
+업데이트한 뒤:
+- `register.ts` 는 이미 등록된 다른 에이전트도 함께 새로 고친다. 백그라운드 프로그램은 연결된 채팅방이 없을 때 새 버전으로 바뀐다.
+- 0.5.1 이하에서 올리면 **Codex 는 종료 후 다시 켜야** 한다. 열린 Claude Code 채팅은 `/reload-plugins`, Pi 는 `/reload`. 그 전의 채팅방은 예전 서버로 돌며 43100 포트를 잡고 있을 수 있다. 처음 켤 때는 조금 더 걸릴 수 있다.
 
 새 버전 확인: 새 채팅을 시작할 때와 비서를 연결할 때 배포 저장소의 `package.json` 에서 버전만 읽는다(최대 1.5초, 결과는 3분 동안 재사용, 실패해도 연결은 그대로 진행). 사용자가 동의하면 에이전트가 `bun <홈>/app/packages/adapters/update.ts <claude|codex|pi>` 를 실행한다. 이 명령은 설치 스크립트를 다시 실행한다.
 
@@ -90,7 +102,7 @@ bun <홈>/app/packages/adapters/register.ts <auto|claude|codex|pi>
 
 | 에이전트 | 문서 | 하는 일 |
 |---|---|---|
-| Claude Code | [docs/setup/claude-code.md](docs/setup/claude-code.md) | 플러그인 `ai-talk@ai-talk-local` 설치 |
+| Claude Code | [docs/setup/claude-code.md](docs/setup/claude-code.md) | 플러그인 `ai-talk@ai-talk-local` 설치. Windows 에 Git Bash 가 없으면 Bun 으로 도는 훅을 쓴다 |
 | Codex CLI | [docs/setup/codex-cli.md](docs/setup/codex-cli.md) | `~/.codex/config.toml` 에 `[mcp_servers.ai-talk]` 등록(이전 파일은 백업) |
 | Pi Agent | [docs/setup/pi-agent.md](docs/setup/pi-agent.md) | Pi 확장 설치, 예전 `ai-talk` MCP 등록 제거 |
 
@@ -98,7 +110,7 @@ bun <홈>/app/packages/adapters/register.ts <auto|claude|codex|pi>
 
 - 채널을 열면 주소가 `https://<무작위>.trycloudflare.com/<세션ID8자리>-<16자리>/guide` 로 나온다.
 - 어시스턴트가 그 주소의 `/guide` 를 읽고 `POST .../pair {code, guide_key}` 로 연결한다(코드 5분·1회용·3번 틀리면 폐기).
-- 문제가 생기면 에이전트의 stderr 로그에 `ai-talk channel:` 줄이 남는다.
+- 문제가 생기면 `<홈>/runtime/daemon.log` 를 본다.
 
 - 인터넷 주소는 밖에서 응답하는 것을 확인한 뒤에 나온다(보통 10–30초, 최대 120초).
 - Quick Tunnel 주소가 등록되기까지 Cloudflare 쪽 지연(`NXDOMAIN`)이 잦으면 아래 Named Tunnel 을 쓰면 주소가 미리 등록되어 이 지연이 없다.
@@ -136,13 +148,27 @@ bun <홈>/app/packages/adapters/register.ts <auto|claude|codex|pi>
    - Windows: `scripts/set-named-tunnel.ps1` 실행 (또는 PowerShell 에서 `[Environment]::SetEnvironmentVariable(...)` 로 사용자 환경 변수 설정)
    - macOS/Linux: `scripts/set-named-tunnel.sh` 실행
    - 값을 채운 스크립트 사본은 커밋하지 마세요(저장소 스크립트는 빈 값으로 둡니다).
-5. Claude Code / Codex / Pi 채팅 세션을 껐다가 새로 켜서 새 환경 변수를 읽게 한 뒤, 채팅에 **"비서 연결해 줘"** 라고 말합니다.
+5. 스크립트가 새 값으로 백그라운드 프로그램을 다시 시작합니다(열려 있던 연결은 끊깁니다). 채팅에 **"비서 연결해 줘"** 라고 말합니다. 환경 변수를 직접 설정했다면 새 터미널에서 `bun <홈>/app/packages/daemon/src/start.ts --restart` 를 실행합니다.
 
 - `AI_TALK_PORT` 를 직접 설정하지 않으면 Named Tunnel 을 쓸 때 ai-talk 이 `127.0.0.1:43100` 에 붙습니다. 포트를 바꾸면 Cloudflare Public Hostname 의 Service URL 포트도 같이 바꾸세요.
 - `AI_TALK_TUNNEL_TOKEN` 과 `AI_TALK_PUBLIC_URL` 이 둘 다 있을 때만 Named Tunnel 을 쓰고, 둘 다 없으면 지금처럼 Quick Tunnel 입니다. 한쪽만 있거나 주소가 `https://` 가 아니면 연결을 열 때 설정 오류로 알려 줍니다.
 - 여러 친구·사용자가 각자 자기 도메인으로 터널과 1단계 서브도메인을 따로 만들면 **Cloudflare 계정을 서로 공유하지 않고** 각자 쓸 수 있습니다.
 
+### 컴퓨터가 여러 대일 때
+
+**컴퓨터 한 대 = 터널 하나 = 토큰 하나 = 주소 하나.** 두 컴퓨터가 같은 토큰을 쓰면 Cloudflare 가 요청을 아무 컴퓨터로나 보내서 연결이 깨진다.
+
+1. 대시보드 **Networks → Tunnels → Create a tunnel** → **Cloudflared**. 이름은 첫 번째 컴퓨터용으로(예: `pc1`).
+2. 그 터널의 `--token` 값을 복사한다.
+3. 같은 터널에 **Public Hostname** 을 추가한다: 서브도메인 `pc1`, 내 도메인, Service `http://127.0.0.1:43100` → `https://pc1.example.com`.
+4. 첫 번째 컴퓨터에서 `setup.ps1` 또는 `scripts/set-named-tunnel.*` 로 이 토큰과 주소를 저장한다.
+5. 두 번째 컴퓨터용으로 **터널을 새로 만들고**(예: `pc2`), 그 컴퓨터에서 2~4번을 새 토큰과 `https://pc2.example.com` 으로 되풀이한다.
+
+도메인은 하나면 되고, 포트는 모든 컴퓨터가 `43100` 이어도 된다. 한 컴퓨터의 여러 채팅방은 터널 하나로 충분하다.
+
 ## 6. 환경 변수
+
+백그라운드 프로그램이 **시작할 때** 읽는다. 값을 바꾸면 새 터미널에서 `bun <홈>/app/packages/daemon/src/start.ts --restart` 를 실행한다(연결이 끊긴다).
 
 | 변수 | 기본값 | 설명 |
 |---|---|---|
@@ -155,6 +181,8 @@ bun <홈>/app/packages/adapters/register.ts <auto|claude|codex|pi>
 | `AI_TALK_TUNNEL_TOKEN` | (없음) | Cloudflare Named Tunnel 토큰. `AI_TALK_PUBLIC_URL` 과 둘 다 있으면 Quick Tunnel 대신 Named Tunnel 을 씀 |
 | `AI_TALK_PUBLIC_URL` | (없음) | Named Tunnel 공개 주소(`https://…`). Cloudflare Public Hostname 이 `http://127.0.0.1:43100` 을 가리켜야 함 |
 | `AI_TALK_PORT` | `0`(빈 포트), Named Tunnel 사용 시 `43100` | 로컬 127.0.0.1 HTTP 포트 (직접 지정하면 그 값을 씀) |
+| `AI_TALK_CONTROL_PORT` | `43110` | 채팅방이 백그라운드 프로그램을 찾는 포트. 바꾸면 모든 에이전트를 다시 켜고, Codex 는 `register.ts codex` 를 다시 실행 |
+| `AI_TALK_IDLE_MINUTES` | `30` | 연결된 채팅방이 없을 때 백그라운드 프로그램이 스스로 꺼지기까지의 시간(분) |
 | `AI_TALK_MAX_WAIT` | `25`(최대 50) | `/events` 롱폴링 최대 초 |
 | `AI_TALK_UPDATE_CHECK` | `1` | `0` 이면 새 버전을 확인하지 않음 |
 | `AI_TALK_AUTO_UPDATE` | (없음) | `1` 이면 새 버전을 묻지 않고 뒤에서 설치한 뒤 다시 시작하라고 안내 |
@@ -162,7 +190,7 @@ bun <홈>/app/packages/adapters/register.ts <auto|claude|codex|pi>
 
 ## 7. 제거
 
-먼저 "비서 연결 끊어 줘"로 연결을 끊고 ai-talk 을 쓰는 에이전트 세션을 모두 끝낸다.
+ai-talk 을 쓰는 에이전트 세션을 모두 끝낸다. 제거 스크립트는 먼저 백그라운드 프로그램을 끄므로 열려 있던 연결은 끊긴다.
 
 **Windows** (PowerShell 5.1 · 7):
 ```powershell
@@ -177,15 +205,24 @@ sh ~/.ai-talk-to-assistant-mcp/app/uninstall.sh            # --yes: 확인 생�
 
 지우는 것:
 1. Claude Code 플러그인과 마켓플레이스, Pi 확장, Codex·Pi 의 `ai-talk` MCP 등록 — 각 CLI 의 제거 명령을 쓴다. CLI 가 없으면 건너뛰고 알린다. 설정 파일은 직접 고치지 않는다.
-2. 설치 폴더 — 설치 표식(`app/packages/core/src/channel.ts` 와 `app/MANIFEST.txt`)이 있을 때만. 설치가 만들지 않은 파일이 있으면 `app/` 과 `bin/cloudflared*` 만 지우고 나머지는 남긴다. 홈·드라이브 루트·심볼릭 링크/정션은 거부한다.
-3. 세션 힌트 폴더(`CLAUDE_PLUGIN_DATA` 또는 `~/.claude/channels/ai-talk`, `~/.claude/plugins/data/ai-talk-ai-talk-local` 의 `current-session`, `mailbox`).
+2. 설치 폴더 — 설치 표식(`app/packages/core/src/channel.ts` 와 `app/MANIFEST.txt`)이 있을 때만. 설치가 만들지 않은 파일이 있으면 `app/`, `runtime/`, `bin/cloudflared*` 만 지우고 나머지는 남긴다. 홈·드라이브 루트·심볼릭 링크/정션은 거부한다.
+3. 예전 버전의 세션 힌트 폴더(`CLAUDE_PLUGIN_DATA` 또는 `~/.claude/channels/ai-talk`, `~/.claude/plugins/data/ai-talk-ai-talk-local` 의 `current-session`, `mailbox`).
 
 - 입력을 받을 수 없는 환경에서는 `-Yes`/`--yes` 없이 아무것도 지우지 않는다.
-- 실행 중인 채널 서버나 `cloudflared` 가 파일을 잡고 있으면 무엇이 막는지 알리고 끝난다(다른 프로세스를 끝내지 않는다). 닫은 뒤 다시 실행한다.
+- 다른 프로그램(예전 버전의 채널 서버, 브리지 등)이 파일을 잡고 있으면 무엇이 막는지 알리고 끝난다(다른 프로세스를 끝내지 않는다). 닫은 뒤 다시 실행한다.
 - `AI_TALK_HOME` 을 바꿔 설치했다면 같은 값을 주고 실행한다. 프로젝트 범위(`.pi/mcp.json` 등)로 직접 등록한 것은 직접 지운다.
 - Claude Code 가 복사해 둔 플러그인 캐시(`~/.claude/plugins/cache/ai-talk-local/`)는 Claude Code 가 나중에 스스로 정리한다.
 
-스크립트 없이 하려면: `claude plugin uninstall ai-talk@ai-talk-local` → `claude plugin marketplace remove ai-talk-local` → `codex mcp remove ai-talk` → `pi mcp remove ai-talk` → 설치 폴더와 `~/.claude/channels/ai-talk` 삭제.
+스크립트 없이 하려면: `bun <홈>/app/packages/daemon/src/start.ts --stop` → `claude plugin uninstall ai-talk@ai-talk-local` → `claude plugin marketplace remove ai-talk-local` → `codex mcp remove ai-talk` → `pi mcp remove ai-talk` → 설치 폴더와 `~/.claude/channels/ai-talk` 삭제.
+
+## 8. 문제 해결 / Troubleshooting
+
+| 증상 / Symptom | 할 일 / What to do |
+|---|---|
+| `Port 43110 on this PC is used by another program` | 그 프로그램을 끈다. 끌 수 없으면 사용자 환경 변수 `AI_TALK_CONTROL_PORT` 에 빈 포트를 넣고, 새 터미널에서 `register.ts` 를 쓰는 에이전트마다 다시 실행한 뒤 에이전트를 모두 다시 켠다 / Close that program, or set the user variable `AI_TALK_CONTROL_PORT` to a free port, run `register.ts` again for each agent from a new terminal, then reopen the agents |
+| 43100 포트가 사용 중 / Port 43100 is taken | 예전 버전 ai-talk 이 도는 채팅방이면 닫는다. 다른 프로그램이면 그것을 끄거나 `AI_TALK_PORT` 와 Cloudflare Public Hostname 포트를 함께 바꾼다 / Close chats that still run an older ai-talk; otherwise close that program, or change `AI_TALK_PORT` and the Public Hostname port together |
+| Codex 에 도구가 없거나 연결 오류 / Codex has no ai-talk tools | `register.ts codex` 를 다시 실행하고 Codex 를 다시 켠다 / Run `register.ts codex` again and reopen Codex |
+| Named Tunnel 이 됐다 안 됐다 함 / drops or works only sometimes | 다른 컴퓨터가 같은 토큰을 쓰는지 확인한다(5번 "컴퓨터가 여러 대일 때") / Check that no other computer uses the same token |
 
 ---
 
@@ -195,7 +232,9 @@ Default home: `~/.ai-talk-to-assistant-mcp` (macOS/Linux) or `%LOCALAPPDATA%\ai-
 override with `AI_TALK_HOME`. The installer puts the bundle in `app/` and `cloudflared` in `bin/`
 (installed automatically when missing: official GitHub release asset, SHA-256 verified; override with `CLOUDFLARED_PATH`).
 With `AI_TALK_AGENT=auto` (or `claude`, `codex`, `pi`) the installer also installs Bun when missing and registers ai-talk in that agent;
-then tell the user the sentence printed under `TELL THE USER`.
+then tell the user the sentence printed under `TELL THE USER`. Agents that already have ai-talk are updated as well.
+One background program per PC serves all chats (control port `127.0.0.1:43110`, Named Tunnel port `43100`). The first request to connect an assistant starts it, in any of the three agents, also after a reboot; nothing starts at login. It exits after 30 minutes without a connected chat (`AI_TALK_IDLE_MINUTES`). Claude Code and Codex run a tiny relay per chat (sh + curl); on Windows without Git Bash that relay is a Bun process per chat. By hand: `bun <home>/app/packages/daemon/src/start.ts` with `--stop`, `--restart` or `--refresh` (restart once no chat is connected). Settings are read when it starts. After updating from 0.5.1 or earlier, close Codex and open it again.
+Several PCs: one tunnel, token and hostname per PC (`pc1.example.com`, `pc2.example.com`); the same token on two PCs breaks connections.
 New versions are looked for when a chat starts and when an assistant is connected; update only after the user agreed in the chat (`AI_TALK_AUTO_UPDATE=1` skips the question, `AI_TALK_UPDATE_CHECK=0` turns the look off). Details: `docs/setup/`.
-Uninstall: `app/uninstall.ps1` / `app/uninstall.sh` (`-DryRun` / `--dry-run` shows what would be removed).
+Uninstall: `app/uninstall.ps1` / `app/uninstall.sh` (`-DryRun` / `--dry-run` shows what would be removed). It stops the background program first.
 Optional Named Tunnel (needs your own domain connected to Cloudflare; Cloudflare account, Named Tunnel and SSL are free, the domain costs ~$10–15/yr): fill `AI_TALK_TUNNEL_TOKEN` and `AI_TALK_PUBLIC_URL` at the top of `scripts/set-named-tunnel.ps1` / `.sh` and run it (Cloudflare Public Hostname -> `http://127.0.0.1:43100`). See section 5 above.

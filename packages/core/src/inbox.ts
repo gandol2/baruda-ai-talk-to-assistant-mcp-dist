@@ -20,6 +20,11 @@ export class MessageInbox<T> {
     return true
   }
 
+  /** Returns an item that could not be delivered: it is the next one again. */
+  putBack(item: T): void {
+    if (!this.closed) this.items.unshift(item)
+  }
+
   size(): number {
     return this.items.length
   }

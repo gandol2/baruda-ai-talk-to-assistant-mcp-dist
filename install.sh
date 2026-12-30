@@ -105,7 +105,7 @@ else
   say "ai-talk: cloudflared installed at $cf_bin ($("$cf_bin" --version 2>&1 | head -n 1))"
 fi
 
-# 3) dependencies (best effort when bun exists)
+# 3) Bun runs everything; there are no packages to install.
 # With AI_TALK_AGENT the caller wants a finished setup, so a missing Bun is installed too (official installer, no root).
 if [ -n "${AI_TALK_AGENT:-}" ] && ! command -v bun >/dev/null 2>&1; then
   bun_bin="${BUN_INSTALL:-$HOME/.bun}/bin"
@@ -118,15 +118,8 @@ if [ -n "${AI_TALK_AGENT:-}" ] && ! command -v bun >/dev/null 2>&1; then
   AI_TALK_NEW_WINDOW=1
   export PATH AI_TALK_NEW_WINDOW
 fi
-if command -v bun >/dev/null 2>&1; then
-  if deps_output="$(cd "$app_dir" && bun install --no-summary 2>&1)"; then
-    say "ai-talk: dependencies installed"
-  else
-    say "ai-talk: bun install failed; it will retry on first channel open. Output:"
-    printf '%s\n' "$deps_output" >&2
-  fi
-else
-  say "ai-talk: bun not found - install Bun from https://bun.sh (needed to run the adapters)"
+if ! command -v bun >/dev/null 2>&1; then
+  say "ai-talk: bun not found - install Bun from https://bun.sh (needed to run ai-talk)"
 fi
 
 say ""

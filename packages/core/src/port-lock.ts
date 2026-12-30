@@ -269,6 +269,47 @@ function errnoCode(err: unknown): string | undefined {
 }
 
 /**
+ * Looks at who holds `port` and stops it when it is a verified orphan (rules at the top of this file).
+ * stopped: false → another active session. null → unknown; nothing was stopped.
+ */
+export async function stopOrphan(port: number, options: PortLockOptions = {}): Promise<{ stopped: boolean; record: PortLockRecord } | null> {
+  const log = options.log ?? (() => {})
+  const platform = options.platform ?? process.platform
+  const env = options.env ?? process.env
+  const sleep = options.sleep ?? defaultSleep
+  const isAlive = options.isAlive ?? defaultIsAlive
+  const record = port > 0 ? readPortLock(port, { platform, env }) : null
+  if (!record || record.pid === process.pid || !isAlive(record.pid) || !(record.parentPid > 1)) return null
+
+  if (isAlive(record.parentPid)) {
+    log(`port ${port} is in use by active session "${record.sessionName || record.sessionId}" (pid ${record.pid}, parent ${record.parentPid} alive); not killing it`)
+    return { stopped: false, record }
+  }
+
+  let cmdline: string | null
+  try {
+    cmdline = (options.readCommandLine ?? (pid => defaultReadCommandLine(pid, platform)))(record.pid)
+  } catch {
+    cmdline = null // unavailable → do not block the orphan cleanup
+  }
+  if (cmdline !== null && !AI_TALK_CMDLINE_RE.test(cmdline)) {
+    log(`port ${port} is held by pid ${record.pid} whose command line is not an ai-talk process; leaving it alone`)
+    return null
+  }
+
+  log(`cleaning up orphaned ai-talk process pid ${record.pid} on 127.0.0.1:${port} (parent ${record.parentPid} is gone)`)
+  try {
+    await (options.terminate ?? (pid => defaultTerminatePid(pid, { platform, isAlive, sleep })))(record.pid)
+  } catch (err) {
+    log(`could not terminate orphaned pid ${record.pid}: ${err instanceof Error ? err.message : err}`)
+    return null
+  }
+  removePortLock(port, record.pid, { platform, env })
+  await sleep(options.releaseWaitMs ?? 200)
+  return { stopped: true, record }
+}
+
+/**
  * Bind `server` now, cleaning up a verified orphaned ai-talk process holding the port when needed.
  * Non-EADDRINUSE errors are rethrown.
  */
@@ -278,10 +319,6 @@ export async function bindChannelPort(
   options: PortLockOptions = {},
 ): Promise<PortBindResult> {
   const log = options.log ?? (() => {})
-  const platform = options.platform ?? process.platform
-  const env = options.env ?? process.env
-  const sleep = options.sleep ?? defaultSleep
-  const isAlive = options.isAlive ?? defaultIsAlive
   const port = server.requestedPort
 
   try {
@@ -297,41 +334,18 @@ export async function bindChannelPort(
     return { ok: false, info, failure: portInUseFailure(info) }
   }
 
-  const record = port > 0 ? readPortLock(port, { platform, env }) : null
-  if (port <= 0 || !record) return unknown()
-  if (record.pid === process.pid || !isAlive(record.pid) || !(record.parentPid > 1)) return unknown()
-
-  if (isAlive(record.parentPid)) {
+  const holder = await stopOrphan(port, options)
+  if (!holder) return unknown()
+  const { record } = holder
+  if (!holder.stopped) {
     const info: PortInUseInfo = {
       port,
       sessionName: record.sessionName || record.sessionId,
       sessionId: record.sessionId,
       agent: record.agent,
     }
-    log(`port ${port} is in use by active session "${info.sessionName}" (pid ${record.pid}, parent ${record.parentPid} alive); not killing it`)
     return { ok: false, info, failure: portInUseFailure(info) }
   }
-
-  let cmdline: string | null
-  try {
-    cmdline = (options.readCommandLine ?? (pid => defaultReadCommandLine(pid, platform)))(record.pid)
-  } catch {
-    cmdline = null // unavailable → do not block the orphan cleanup
-  }
-  if (cmdline !== null && !AI_TALK_CMDLINE_RE.test(cmdline)) {
-    log(`port ${port} is held by pid ${record.pid} whose command line is not an ai-talk process; leaving it alone`)
-    return unknown()
-  }
-
-  log(`cleaning up orphaned ai-talk process pid ${record.pid} on 127.0.0.1:${port} (parent ${record.parentPid} is gone)`)
-  try {
-    await (options.terminate ?? (pid => defaultTerminatePid(pid, { platform, isAlive, sleep })))(record.pid)
-  } catch (err) {
-    log(`could not terminate orphaned pid ${record.pid}: ${err instanceof Error ? err.message : err}`)
-    return unknown()
-  }
-  removePortLock(port, record.pid, { platform, env })
-  await sleep(options.releaseWaitMs ?? 200)
 
   try {
     const bound = await server.start()

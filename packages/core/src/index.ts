@@ -121,3 +121,6 @@ export type {
 } from './cloudflared.ts'
 
 export { MessageInbox } from './inbox.ts'
+export { ChannelGate } from './gate.ts'
+export { SharedTunnel } from './shared-tunnel.ts'
+export { linesFromEnd } from './tail.ts'

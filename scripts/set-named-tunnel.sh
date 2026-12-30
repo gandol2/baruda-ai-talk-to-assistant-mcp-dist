@@ -8,7 +8,8 @@ AI_TALK_PUBLIC_URL=""
 # 사용법:
 #   1) 바로 위 AI_TALK_TUNNEL_TOKEN, AI_TALK_PUBLIC_URL 두 값에 실제 값을 채웁니다.
 #   2) bash scripts/set-named-tunnel.sh
-#   3) Codex / Claude Code / Pi 를 새로 시작하면 적용됩니다.
+#   ai-talk 을 새 값으로 바로 다시 시작합니다. 열려 있던 연결은 끊깁니다.
+#   컴퓨터가 여러 대면 터널(토큰)과 주소를 컴퓨터마다 따로 만드세요. 같은 토큰을 두 대에서 쓰면 연결이 끊깁니다.
 #
 # Cloudflare 대시보드 준비:
 #   Zero Trust -> Networks -> Tunnels -> (터널 선택) -> Public Hostname
@@ -117,5 +118,18 @@ printf '  profile : %s\n' "$profile"
 printf '  public  : %s\n' "$public_url"
 printf '  token   : %s\n' "$(mask_secret "$token")"
 printf '  port    : %s (AI_TALK_PORT is %s; default Named Tunnel port is 43100)\n' "$( [ -n "${AI_TALK_PORT:-}" ] && printf '%s' "$AI_TALK_PORT" || printf '43100' )" "$( [ -n "${AI_TALK_PORT:-}" ] && printf 'set' || printf 'not set' )"
-printf '\nNext: open a new terminal (or: source "%s"), then restart Codex / Claude Code / Pi.\n' "$profile"
+
+# The installed app, not this copy of the repository.
+start_script="${AI_TALK_HOME:-$HOME/.ai-talk-to-assistant-mcp}/app/packages/daemon/src/start.ts"
+bun="$(command -v bun || printf '%s' "${BUN_INSTALL:-$HOME/.bun}/bin/bun")"
+if [ ! -f "$start_script" ]; then
+  printf '\nai-talk is not installed yet. Install it from a new terminal; it will use these values.\n'
+else
+  printf '\nRestarting ai-talk with the new values. Open connections end.\n'
+  if AI_TALK_TUNNEL_TOKEN="$token" AI_TALK_PUBLIC_URL="$public_url" "$bun" "$start_script" --restart; then
+    printf 'Next: ask for a new connection in your chat (say: connect my assistant).\n'
+  else
+    printf 'ai-talk could not be restarted. Restart this computer to apply the new values.\n' >&2
+  fi
+fi
 printf 'Cloudflare Public Hostname must point at http://127.0.0.1:43100 (or your AI_TALK_PORT).\n'

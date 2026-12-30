@@ -1,6 +1,6 @@
 # Setup — Codex CLI
 
-> **상태**: Windows 11 + Codex CLI 0.180.0 의 평소 대화 화면에서 등록, 채널 열기 승인, 메시지 자동 수신, 답장을 local 모드로 확인했다.
+> **상태**: 0.5.1 까지는 Windows 11 + Codex CLI 0.180.0 의 평소 대화 화면에서 등록, 채널 열기 승인, 메시지 자동 수신, 답장을 local 모드로 확인했다. 백그라운드 프로그램 하나를 함께 쓰는 지금 구조의 실제 화면 확인은 따로 적지 않았다.
 > macOS/Linux 와 Quick Tunnel 모드는 확인하지 못했다.
 
 `<앱>` = `~/.ai-talk-to-assistant-mcp/app` (Windows `%LOCALAPPDATA%\ai-talk-to-assistant-mcp\app`)
@@ -11,14 +11,17 @@
 
 ```powershell
 # Windows
-bun "$env:LOCALAPPDATA\ai-talk-to-assistant-mcp\app\packages\adapters\codex-cli\src\setup.ts"
+bun "$env:LOCALAPPDATA\ai-talk-to-assistant-mcp\app\packages\adapters\register.ts" codex
 ```
 ```bash
 # macOS / Linux
-bun ~/.ai-talk-to-assistant-mcp/app/packages/adapters/codex-cli/src/setup.ts
+bun ~/.ai-talk-to-assistant-mcp/app/packages/adapters/register.ts codex
 ```
 
-`~/.codex/config.toml` 에 ai-talk 항목만 넣거나 바꾸고, 이전 파일은 `config.toml.bak-ai-talk` 로 남긴다. Codex 가 새 파일을 읽지 못하면 되돌린다. 빼려면 `--remove`.
+끝나면 **Codex 를 종료하고 다시 켠다.** 이 명령이 하는 일은 두 가지다.
+
+1. `codex-cli/src/setup.ts` 로 `~/.codex/config.toml` 에 ai-talk 항목만 넣거나 바꾸고, 이전 파일은 `config.toml.bak-ai-talk` 로 남긴다. Codex 가 새 파일을 읽지 못하면 되돌린다. 0.5.1 이하의 항목(`command = "bun"`)도 새 항목으로 바뀐다. 이것만 빼려면 `setup.ts --remove`.
+2. 백그라운드 프로그램을 새 버전으로 맞춘다. 그 뒤에는 비서 연결을 처음 부탁할 때 저절로 켜지고(재부팅 뒤에도 같다), 연결 없이 30분이 지나면 꺼진다.
 
 ## 2. 사용
 
@@ -45,20 +48,20 @@ bun ~/.ai-talk-to-assistant-mcp/app/packages/adapters/codex-cli/src/setup.ts
 
 ### 세션 이름·id
 
-- 프로젝트: Codex 의 작업 폴더 이름(`codex exec -C <폴더>` 포함). `AI_TALK_PROJECT` 로 바꿀 수 있다.
+- 프로젝트: Codex 의 작업 폴더 이름(`codex exec -C <폴더>` 포함).
 - id: Codex 스레드 id 의 **마지막** 8자리(앞자리는 시각이라 비슷한 시각의 세션끼리 겹친다).
 - 이름: `$CODEX_HOME/session_index.jsonl` 의 스레드 이름. 없으면 프로젝트 이름이 보인다. Codex 내부 파일이라 버전에 따라 달라질 수 있다.
 
 ## 3. 직접 등록할 때
 
-`setup.ts` 가 넣는 내용이다. `<you>` 는 실제 값으로 바꾼다.
+`setup.ts` 가 넣는 내용이다. `<앱>` 은 실제 경로로 바꾼다. macOS/Linux 의 `command` 는 `/bin/sh` 다.
 
 ```toml
 # ai-talk — remote assistant channel (append to ~/.codex/config.toml)
 [mcp_servers.ai-talk]
-command = "bun"
-args = ["--no-env-file", "--config=C:/Users/<you>/AppData/Local/ai-talk-to-assistant-mcp/app/packages/adapters/codex-cli/bunfig.toml", "C:/Users/<you>/AppData/Local/ai-talk-to-assistant-mcp/app/packages/adapters/codex-cli/src/launch.ts"]
-env_vars = ["AI_TALK_LOCAL", "AI_TALK_LANG", "AI_TALK_PORT", "AI_TALK_MAX_WAIT", "AI_TALK_HOME", "AI_TALK_UPDATE_CHECK", "AI_TALK_AUTO_UPDATE", "AI_TALK_PROJECT", "AI_TALK_SESSION_NAME", "AI_TALK_CLOUDFLARED_BINARY", "CLOUDFLARED_PATH", "AI_TALK_TUNNEL_TOKEN", "AI_TALK_PUBLIC_URL", "AI_TALK_CODEX_BINARY", "CODEX_HOME"]
+command = "C:/Program Files/Git/usr/bin/sh.exe"
+args = ["<앱>/packages/adapters/mcp.sh", "codex"]
+env_vars = ["AI_TALK_LANG", "AI_TALK_LOCAL", "AI_TALK_PORT", "AI_TALK_MAX_WAIT", "AI_TALK_IDLE_MINUTES", "AI_TALK_TUNNEL_TOKEN", "AI_TALK_PUBLIC_URL", "AI_TALK_CODEX_BINARY", "AI_TALK_UPDATE_CHECK", "AI_TALK_AUTO_UPDATE", "AI_TALK_CLOUDFLARED_BINARY", "AI_TALK_CLOUDFLARED_AUTO_INSTALL", "AI_TALK_ALLOW_UNVERIFIED_CLOUDFLARED", "CLOUDFLARED_PATH"]
 startup_timeout_sec = 30
 tool_timeout_sec = 180
 
@@ -75,9 +78,11 @@ approval_mode = "approve"
 approval_mode = "approve"
 ```
 
-- `cwd` 키나 `bun run --cwd` 를 쓰지 않는다. 세션의 작업 폴더 이름이 프로젝트 이름이 된다.
-- `--no-env-file`, `--config=…/bunfig.toml`: 작업 폴더의 `.env`·`bunfig.toml` 이 ai-talk 안에서 읽히지 않게 한다.
-- `env_vars`: 여기 없는 환경 변수는 Codex 가 넘기지 않는다. `tool_timeout_sec`: 터널 주소가 응답할 때까지 기다린다.
+- `env_vars` 는 이름만 적는 목록이라 토큰 같은 값은 `config.toml` 에 들어가지 않는다. Codex 가 프로그램을 켤 때 이 환경 변수들을 넘겨 준다.
+- `CODEX_HOME` 을 기본 폴더가 아닌 곳으로 쓰면 `setup.ts` 가 `env` 에 `AI_TALK_CODEX_HOME`(퍼센트 인코딩한 경로)을 함께 넣는다. `AI_TALK_HOME`·`AI_TALK_CONTROL_PORT` 도 설정돼 있을 때만 넣는다.
+- Windows 에 Git Bash 가 없으면 `command` 는 Bun, `args` 는 `--smol <앱>/packages/adapters/mcp.ts codex` 다.
+- `AI_TALK_*` 환경 변수는 백그라운드 프로그램이 시작할 때 읽는다. `AI_TALK_CONTROL_PORT` 를 바꾸면 등록을 다시 실행한다.
+- `tool_timeout_sec`: 터널 주소가 응답할 때까지 기다린다.
 - `channel_on` 만 매번 묻고 나머지 ai-talk 도구는 묻지 않는다.
 
 `codex exec`(비대화형)는 확인 창을 띄울 수 없어 `channel_on` 이 `user cancelled MCP tool call` 로 끝난다.
@@ -87,9 +92,16 @@ approval_mode = "approve"
 codex exec -c 'mcp_servers.ai-talk.tools.channel_on.approval_mode="approve"' "비서 연결해 줘"
 ```
 
-- `codex exec` 는 실행이 끝나면 MCP 서버도 끝나므로 채널도 닫힌다. 계속 쓰려면 대화형 세션에서 연다.
+- 계속 쓰려면 `codex exec` 가 아니라 대화형 세션에서 연다.
 - Codex 를 승인 없음(`never`) + 전체 디스크 쓰기 권한으로 실행하면 Codex 가 `prompt` 설정도 자동 승인한다(0.147.0 소스 `codex-mcp/src/mcp/mod.rs`).
 - `approvals_reviewer = "auto_review"` 를 쓰면 확인을 사용자가 아니라 자동 검토자가 할 수 있다.
+
+## 문제 해결
+
+| 증상 | 할 일 |
+|---|---|
+| ai-talk 도구가 없음, MCP 연결 오류 | 등록(1번)을 다시 실행하고 Codex 를 다시 켠다 |
+| 43110·43100 포트가 사용 중 | [INSTALL.md 8번](../../INSTALL.md#8-문제-해결--troubleshooting) |
 
 ## 다른 방법 — 별도 브리지 화면
 
@@ -99,6 +111,8 @@ codex exec -c 'mcp_servers.ai-talk.tools.channel_on.approval_mode="approve"' "�
 ```
 bun --no-env-file --config=<앱>/packages/adapters/codex-cli/bunfig.toml <앱>/packages/adapters/codex-cli/src/bridge-cli.ts
 ```
+
+브리지는 백그라운드 프로그램을 쓰지 않고 자기 터널을 따로 연다. Named Tunnel 을 쓰면 43100 포트와 토큰이 겹치므로 다른 채팅방의 연결을 끊은 뒤 실행한다.
 
 채널이 열리고 안내문(주소+코드)이 나온다. `code` 는 새 연결 코드, `status` 는 연결 상태, `q` 또는 Ctrl+C 는 채널·터널·app-server 를 모두 닫는다.
 표준 입력이 터미널이 아니면 실행되지 않는다(Git Bash 의 mintty 포함될 수 있다).
@@ -142,10 +156,12 @@ bun --no-env-file --config=<앱>/packages/adapters/codex-cli/bunfig.toml <앱>/p
 | 턴 | `turn/start { threadId, input: [{ type: "text", text }] }` → `result.turn.id`; `turn/interrupt { threadId, turnId }` |
 | 알림 | `turn/started`, `item/started`, `item/completed { threadId, turnId, item, completedAtMs }`, `item/agentMessage/delta`, `turn/completed { threadId, turn: { id, status: completed\|interrupted\|failed, error, items } }`, `thread/name/updated` |
 | agentMessage 항목 | `{ type: "agentMessage", id, text, phase: "commentary" \| "partial_answer" \| "final_answer" \| null }` |
-| `config.toml` | `command`, `args`, `env_vars`, `startup_timeout_sec`, `tool_timeout_sec`, `tools.<도구>.approval_mode`(`auto`\|`prompt`\|`writes`\|`approve`) |
+| `config.toml` | `command`, `args`, `env`, `env_vars`, `startup_timeout_sec`, `tool_timeout_sec`, `tools.<도구>.approval_mode`(`auto`\|`prompt`\|`writes`\|`approve`) |
 | 비대화형 재개 | `codex exec resume [SESSION_ID] [PROMPT]` (`--last`, `--all`, `--json`, `--ephemeral`) — 참고용 |
 
 ## 실측 결과 (Windows 11, Codex CLI 0.147.0, Bun 1.3.13)
+
+채팅방마다 서버를 띄우던 0.5.1 이하 구조에서 잰 것이다.
 
 - MCP 서버의 작업 폴더 = Codex 의 작업 폴더. `CODEX_*` 환경 변수와 roots 는 오지 않는다. `initialize` 의 clientInfo 는 `codex-mcp-client`.
 - 도구 호출의 `_meta` 에 `threadId` 와 `x-codex-turn-metadata` 가 온다. 스레드 이름은 오지 않는다.

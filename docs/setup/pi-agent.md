@@ -8,7 +8,7 @@ Pi 채팅창에 [README 의 한 문장](../../README.ko.md)을 붙여 넣으면 
 직접 하려면 `bun <앱>/packages/adapters/register.ts pi` 또는 `pi install <앱>/packages/adapters/pi-agent`
 (`<앱>` = `~/.ai-talk-to-assistant-mcp/app`, Windows `%LOCALAPPDATA%\ai-talk-to-assistant-mcp\app`).
 
-지우려면 같은 경로로 `pi remove "<같은 경로>"`. 파일은 복사되지 않고 설치 폴더를 그대로 읽으므로, 설치 폴더를 새로 받으면 Pi 를 다시 켜는 것만으로 반영됩니다.
+지우려면 같은 경로로 `pi remove "<같은 경로>"`. 파일은 복사되지 않고 설치 폴더를 그대로 읽으므로, 설치 폴더를 새로 받으면 `/reload` 를 입력하거나 Pi 를 다시 켜는 것만으로 반영됩니다.
 
 ## 2. 사용
 
@@ -36,8 +36,8 @@ Pi 대화 화면에서 **"비서 연결해 줘"** 라고 말하거나 `/ai-talk 
 
 ## 확장의 동작
 
-- 위치: `<앱>/packages/adapters/pi-agent/extension/index.ts`. `<홈>` = `~/.ai-talk-to-assistant-mcp`(Windows `%LOCALAPPDATA%\ai-talk-to-assistant-mcp`), `<앱>` = `<홈>/app`. npm 의존성과 Bun 이 필요 없습니다.
-- 채널은 Pi 프로세스 안에서 돕니다. Pi 를 켤 때는 아무 포트도 열지 않습니다.
+- 위치: `<앱>/packages/adapters/pi-agent/extension/index.ts`. `<홈>` = `~/.ai-talk-to-assistant-mcp`(Windows `%LOCALAPPDATA%\ai-talk-to-assistant-mcp`), `<앱>` = `<홈>/app`. npm 의존성은 없고 [Bun](https://bun.sh) 이 필요합니다.
+- 채널은 PC 마다 하나인 백그라운드 프로그램(제어 포트 `127.0.0.1:43110`)에서 돕니다. 확장은 연결할 때 이 프로그램이 꺼져 있으면 켭니다. Pi 가 끝나면 프로그램이 알아채고 그 연결을 닫습니다. 문제가 생기면 [INSTALL.md 8번](../../INSTALL.md#8-문제-해결--troubleshooting).
 - 명령: `/ai-talk on [초] [local]` (초: 연결 코드 유효 시간 15–600, 기본 120. `local`: 이 PC 안에서만). `AI_TALK_LOCAL=1` 이면 항상 이 PC 안에서만.
 - 모델이 부르는 도구: `ai_talk_open`, `ai_talk_close`, `ai_talk_status`. 연결 주소와 코드는 화면(위젯)에만 나오고 LLM 대화 문맥에는 들어가지 않습니다. 열기/끊기 도구는 현재 실행의 사용자 메시지가 모두 직접 입력(`input` 이벤트의 `source: "interactive"`)일 때만 동작하며, 확장이 직접 거절합니다. 다른 확장이 입력 글을 통째로 바꾸거나 `/skill`·템플릿으로 펼친 입력도 거절합니다(`/ai-talk` 를 쓰면 됩니다).
 - 비서 메시지는 한 번에 하나씩, Pi 가 한가할 때 보냅니다. 명령 펼치기 없이 보내므로 `/`·`!` 로 시작해도 명령이나 셸로 해석되지 않습니다. 중단·오류·빈 답은 그 사실을 짧게 답장합니다.
@@ -47,11 +47,15 @@ Pi 대화 화면에서 **"비서 연결해 줘"** 라고 말하거나 `/ai-talk 
 
 ## 실측 (2026-12-28, Windows 11, Pi 1.12.0, local 모드, Claude Haiku 4.5)
 
+채널이 Pi 프로세스 안에서 돌던 0.5.1 이하 구조에서 확인한 것입니다.
+
 - 확인: `/ai-talk on local` → 연결 → 메시지 → 자동 답장, 직접 입력한 대화의 답은 나가지 않음, `/` 로 시작하는 비서 글, `off`·`/new`·`/quit` 뒤 서버 종료, 권한 확인 창과 `approval_needed`, 말로 열기·확인·끊기, 비서 메시지로 시작한 실행에서 끊기 도구 거절, `/name` 반영, 두 화면 동시 연결.
 - 확인: 창 닫기 / Pi node 프로세스 강제 종료 / 실행기 강제 종료 뒤 자식 프로세스(cloudflared 대신 가짜 실행 파일)가 남지 않음.
 - 확인하지 못함: 인터넷(Quick Tunnel) 모드, macOS/Linux(강제 종료 시 자식 프로세스가 남을 수 있는지 포함), 임시 설정 폴더가 아닌 실제 설정에 `pi install` 한 상태.
 
 ## 다른 방법
+
+아래 두 방법은 백그라운드 프로그램을 쓰지 않고 자기 터널을 따로 엽니다. Named Tunnel 을 쓰면 43100 포트와 토큰이 겹치므로 다른 채팅방의 연결을 끊은 뒤 쓰세요.
 
 ### MCP 등록 (`mcp.json`, 가져오기 방식, Bun 필요)
 

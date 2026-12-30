@@ -1,12 +1,13 @@
 {
   "name": "ai-talk-to-assistant-mcp",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
   "description": "Let an AI assistant talk to a local CLI coding agent (Claude Code, Codex CLI, Pi Agent) through a channel the user opens and closes — no Tailscale, just Cloudflare Quick Tunnel.",
   "workspaces": [
     "packages/core",
+    "packages/daemon",
     "packages/adapters/claude-code",
     "packages/adapters/codex-cli",
     "packages/adapters/pi-agent"

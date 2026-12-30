@@ -1,5 +1,6 @@
 # ai-talk-to-assistant-mcp uninstaller (Windows PowerShell 5.1 / PowerShell 7)
 #   powershell -ExecutionPolicy Bypass -File uninstall.ps1 [-DryRun] [-Yes]
+# Stops the ai-talk background program first.
 # Removes: the Claude Code plugin + marketplace, the Pi extension, the Codex / Pi "ai-talk" MCP registrations (through each
 # CLI's own remove command; config files are never edited here), the install folder and the session hint files.
 # Exit codes: 0 done, 1 refused or something could not be removed, 2 not confirmed, 3 files are in use.
@@ -40,7 +41,8 @@ if ($userHome) {
 }
 $AppDir = Join-Path $HomeDir 'app'
 $BinDir = Join-Path $HomeDir 'bin'
-foreach ($dir in $HomeDir, $AppDir, $BinDir) {
+$RuntimeDir = Join-Path $HomeDir 'runtime'
+foreach ($dir in $HomeDir, $AppDir, $BinDir, $RuntimeDir) {
   if (Test-Link $dir) { Stop-Refused "$dir is a symbolic link or junction" }
 }
 
@@ -86,6 +88,29 @@ foreach ($r in $registrations) {
   $r.Found = [bool](Get-Command $r.Cli -CommandType Application, ExternalScript -ErrorAction SilentlyContinue)
 }
 
+# ---- background program ---------------------------------------------------
+$startScript = Join-Path $AppDir 'packages\daemon\src\start.ts'
+$bun = $null
+if ($isOurs) {
+  $bunDirs = @(if ($env:BUN_INSTALL) { $env:BUN_INSTALL }) + @(if ($userHome) { Join-Path $userHome '.bun' })
+  $found = Get-Command bun -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($found) { $bun = $found.Source }
+  else { $bun = $bunDirs | ForEach-Object { Join-Path $_ 'bin\bun.exe' } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1 }
+}
+# Runs one of our scripts with Bun. $false when it failed or cannot run.
+function Invoke-Ours($script, $flag) {
+  $previous = $ErrorActionPreference
+  $previousHome = $env:AI_TALK_HOME
+  $ErrorActionPreference = 'Continue'
+  $global:LASTEXITCODE = $null
+  try {
+    $env:AI_TALK_HOME = $HomeDir
+    $null | & $bun $script $flag 2>&1 | ForEach-Object { Write-Host "  $_" }
+    return $LASTEXITCODE -eq 0
+  } catch { Write-Host "  $($_.Exception.Message)"; return $false }
+  finally { $ErrorActionPreference = $previous; $env:AI_TALK_HOME = $previousHome }
+}
+
 # ---- processes that run from the install folder ---------------------------
 function Get-Blockers {
   if ($env:OS -ne 'Windows_NT') { return @() }
@@ -104,9 +129,9 @@ function Get-Blockers {
       )
     } | ForEach-Object { "PID $($_.ProcessId)  $($_.Name)" })
 }
-$blockers = @(if ($isOurs) { Get-Blockers })
 
 # ---- plan -----------------------------------------------------------------
+if ($isOurs -and (Test-Path -LiteralPath $startScript)) { Say 'this will stop the ai-talk background program; open connections end.' }
 Say 'this will remove:'
 foreach ($r in $registrations) {
   $line = "$($r.Cli) $($r.Args -join ' ')"
@@ -115,6 +140,7 @@ foreach ($r in $registrations) {
 if ($isOurs) {
   Write-Host "  delete $AppDir"
   foreach ($f in $cloudflared) { Write-Host "  delete $f" }
+  if (Test-Path -LiteralPath $RuntimeDir) { Write-Host "  delete $RuntimeDir" }
   Write-Host "  delete $HomeDir  (only if nothing else is left in it)"
 } elseif ($emptyApp) {
   Write-Host "  delete $AppDir  (empty)"
@@ -124,16 +150,8 @@ if ($isOurs) {
   Write-Host "  none   $HomeDir does not exist"
 }
 foreach ($h in $hints) { Write-Host "  delete $($h.Dir)  ($($h.Files.Count) session hint files)" }
-if ($blockers.Count) {
-  Say 'these processes are running from the install folder:'
-  $blockers | ForEach-Object { Write-Host "  $_" }
-}
 
 if ($DryRun) { Say 'dry run: nothing was removed.'; exit 0 }
-if ($blockers.Count) {
-  Say 'close the ai-talk channel and the agent sessions that use it, then run this again. Nothing was removed.'
-  exit 3
-}
 
 if (-not $Yes) {
   $answer = $null
@@ -142,6 +160,20 @@ if (-not $Yes) {
   }
   if ($null -eq $answer) { Say 'cannot ask for confirmation here; nothing was removed. Run again with -Yes.'; exit 2 }
   if ($answer -notmatch '^\s*(y|yes)\s*$') { Say 'cancelled; nothing was removed.'; exit 2 }
+}
+
+# ---- stop the background program, then see what else is running ------------
+if ($bun -and (Test-Path -LiteralPath $startScript)) {
+  if (Invoke-Ours $startScript '--stop') { Say 'stopped the background program' } else { Say 'the background program could not be stopped' }
+}
+$blockers = @(if ($isOurs) { Get-Blockers })
+# Helpers waiting for a message end by themselves once the program is gone.
+for ($i = 0; $i -lt 3 -and $blockers.Count; $i++) { Start-Sleep -Seconds 1; $blockers = @(Get-Blockers) }
+if ($blockers.Count) {
+  Say 'these processes are running from the install folder:'
+  $blockers | ForEach-Object { Write-Host "  $_" }
+  Say 'close the agent sessions that use ai-talk, then run this again. Nothing was removed.'
+  exit 3
 }
 
 # ---- lock check: find out before deleting anything ------------------------
@@ -172,7 +204,7 @@ $locked = @(Get-Locked)
 if ($locked.Count) {
   Say 'in use, so nothing was removed:'
   $locked | ForEach-Object { Write-Host "  $_" }
-  Say 'close agent sessions that use ai-talk (bun server.ts), cloudflared, and terminals or editors opened inside the folder, then run this again.'
+  Say 'close agent sessions that use ai-talk, cloudflared, and terminals or editors opened inside the folder, then run this again.'
   exit 3
 }
 
@@ -215,12 +247,16 @@ function Remove-Tree($path, $keep) {
       if ($isDir) { [IO.Directory]::Delete($long, $false) } else { [IO.File]::Delete($long) }
     }
   } catch {
+    # Already gone: the agents' own commands above delete some of these files.
+    $cause = $_.Exception.GetBaseException()
+    if ($cause -is [IO.FileNotFoundException] -or $cause -is [IO.DirectoryNotFoundException]) { return }
     $script:stuck += "$($path -replace '^\\\\\?\\', '')  ($($_.Exception.Message))"
   }
 }
 
 if ($isOurs) {
   foreach ($f in $cloudflared) { Remove-Tree $f @() }
+  if (Test-Path -LiteralPath $RuntimeDir) { Remove-Tree $RuntimeDir @() }
   # The markers (and this script) go last, so that a run that stops half way can simply be repeated.
   $keep = @($channelMarker, $manifestMarker, (Join-Path $AppDir 'uninstall.ps1'), (Join-Path $AppDir 'uninstall.sh'))
   Remove-Tree $AppDir $keep

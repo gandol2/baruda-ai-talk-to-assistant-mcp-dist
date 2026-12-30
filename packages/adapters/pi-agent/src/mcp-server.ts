@@ -104,7 +104,7 @@ export function createChannelMcpServer(options: ChannelMcpOptions): ChannelMcpSe
   ].join('\n')
 
   const server = new Server(
-    { name: 'ai-talk', version: '0.5.1' },
+    { name: 'ai-talk', version: '0.6.0' },
     { capabilities: { tools: {} }, instructions },
   )
 

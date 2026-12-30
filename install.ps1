@@ -101,7 +101,7 @@ try {
     Write-Host "ai-talk: cloudflared installed at $cfBin"
   }
 
-  # 3) dependencies (best effort when bun exists)
+  # 3) Bun runs everything; there are no packages to install.
   # With AI_TALK_AGENT the caller wants a finished setup, so a missing Bun is installed too (official installer, no admin rights).
   if ($env:AI_TALK_AGENT -and -not (Get-Command bun -ErrorAction SilentlyContinue)) {
     $bunBin = Join-Path $(if ($env:BUN_INSTALL) { $env:BUN_INSTALL } else { Join-Path $env:USERPROFILE '.bun' }) 'bin'
@@ -115,28 +115,8 @@ try {
     if (-not (Get-Command bun -ErrorAction SilentlyContinue)) { throw 'Bun could not be installed. Install it from https://bun.sh and run this again.' }
   }
 
-  if (Get-Command bun -ErrorAction SilentlyContinue) {
-    Push-Location $AppDir
-    $previousPreference = $ErrorActionPreference
-    try {
-      # bun writes progress to stderr; with 'Stop', Windows PowerShell 5.1 would treat that as an error.
-      $ErrorActionPreference = 'Continue'
-      $global:LASTEXITCODE = $null
-      $depsOutput = @(& bun install --no-summary 2>&1 | ForEach-Object { "$_" })
-      if ($LASTEXITCODE -eq 0) {
-        Write-Host 'ai-talk: dependencies installed'
-      } else {
-        Write-Host "ai-talk: bun install failed (exit $LASTEXITCODE); it will retry on first channel open. Output:"
-        $depsOutput | ForEach-Object { Write-Host "  $_" }
-      }
-    } catch {
-      Write-Host "ai-talk: bun install failed; it will retry on first channel open. $($_.Exception.Message)"
-    } finally {
-      $ErrorActionPreference = $previousPreference
-      Pop-Location
-    }
-  } else {
-    Write-Host 'ai-talk: bun not found - install Bun from https://bun.sh (needed to run the adapters)'
+  if (-not (Get-Command bun -ErrorAction SilentlyContinue)) {
+    Write-Host 'ai-talk: bun not found - install Bun from https://bun.sh (needed to run ai-talk)'
   }
 
   Write-Host ''

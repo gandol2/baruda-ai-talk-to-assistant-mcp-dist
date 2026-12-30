@@ -18,14 +18,17 @@ export interface ChannelHttpServerOptions {
   port?: number
 }
 
+/** What the server needs: one channel, or a ChannelGate that spreads requests over several. */
+export type RequestTarget = Pick<Channel, 'handle' | 'setPort'>
+
 export class ChannelHttpServer {
-  private readonly channel: Channel
+  private readonly channel: RequestTarget
   private readonly host: string
   private readonly requestedPortValue: number
   private server: Server | null = null
   private boundPort = 0
 
-  constructor(channel: Channel, options: ChannelHttpServerOptions = {}) {
+  constructor(channel: RequestTarget, options: ChannelHttpServerOptions = {}) {
     this.channel = channel
     this.host = options.host ?? '127.0.0.1'
     this.requestedPortValue = options.port ?? 0

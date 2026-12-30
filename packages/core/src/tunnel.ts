@@ -527,9 +527,9 @@ export function isNamedTunnelConfigured(env: NodeJS.ProcessEnv = process.env): b
   return namedTunnelConfig(env) !== null
 }
 
-/** `cloudflared tunnel --no-autoupdate run --token <token>` (same binary resolution and guards as QuickTunnel). */
-export function namedTunnelArgs(token: string, extra: string[] = []): string[] {
-  return ['tunnel', '--no-autoupdate', 'run', '--token', token, ...extra]
+/** The token goes through the environment (TUNNEL_TOKEN): every program on the PC can read a command line. */
+export function namedTunnelArgs(extra: string[] = []): string[] {
+  return ['tunnel', '--no-autoupdate', 'run', ...extra]
 }
 
 export interface NamedTunnelOptions {
@@ -539,7 +539,7 @@ export interface NamedTunnelOptions {
   publicUrl: string
   /** Explicit cloudflared binary name or path; resolved automatically when omitted. */
   binary?: string
-  /** Extra args appended after `--token <token>`. */
+  /** Extra args appended after `run`. */
   extraArgs?: string[]
   /** Grace period between SIGTERM and SIGKILL on stop(). Default 3_000 ms. */
   stopGraceMs?: number
@@ -559,7 +559,7 @@ export interface NamedTunnelOptions {
 /**
  * Cloudflare Named Tunnel manager.
  *
- * Runs `cloudflared tunnel --no-autoupdate run --token <token>` for a tunnel that is already
+ * Runs `cloudflared tunnel --no-autoupdate run` (token in TUNNEL_TOKEN) for a tunnel that is already
  * configured in the Cloudflare dashboard (Public Hostname → http://127.0.0.1:43100). The public
  * URL is fixed (AI_TALK_PUBLIC_URL); cloudflared does not print it, so start() resolves once the
  * process is spawned and the channel's verifier probes the public address for our own marker.
@@ -647,7 +647,7 @@ export class NamedTunnel implements Tunnel {
     if (this.commandBuilder) {
       built = this.commandBuilder(port)
     } else if (this.explicitBinary) {
-      built = { command: this.explicitBinary, args: namedTunnelArgs(this.token, this.extraArgs) }
+      built = { command: this.explicitBinary, args: namedTunnelArgs(this.extraArgs) }
     } else {
       built = await this.resolveCommand(port)
     }
@@ -657,7 +657,7 @@ export class NamedTunnel implements Tunnel {
 
     let child: ChildProcessLike
     try {
-      child = this.spawnFn(built.command, built.args, { env: this.env, detached, stdio: ['ignore', 'pipe', 'pipe'] })
+      child = this.spawnFn(built.command, built.args, { env: { ...this.env, TUNNEL_TOKEN: this.token }, detached, stdio: ['ignore', 'pipe', 'pipe'] })
     } catch (err) {
       this.state = 'failed'
       this.lastError = this.safe(describeSpawnError(err, built.command))
@@ -721,7 +721,7 @@ export class NamedTunnel implements Tunnel {
       this.lastError = this.safe(err instanceof Error ? err.message : String(err))
       return null
     }
-    return { command, args: namedTunnelArgs(this.token, this.extraArgs) }
+    return { command, args: namedTunnelArgs(this.extraArgs) }
   }
 
   /** Stop the tunnel and wait for cloudflared to exit. Safe to call more than once. */

@@ -210,7 +210,22 @@ if ($targets.Count -gt 1) {
   }
 }
 
+# 새 터널 설정은 백그라운드 프로그램을 다시 시작해야 적용된다. (설치만으로는 연결 중인 채팅이 끝날 때까지 기다린다.)
+if ($mode -ne 'keep') {
+  $bun = Find-Bun
+  $startTs = Join-Path $AppDir 'packages\daemon\src\start.ts'
+  Write-Host ''
+  Write-Host '새 설정을 적용하려고 ai-talk 을 다시 시작합니다. 지금 연결된 비서는 연결이 끊깁니다.'
+  $restarted = $false
+  if ($bun -and (Test-Path $startTs)) {
+    & $bun $startTs --restart
+    $restarted = ($LASTEXITCODE -eq 0)
+  }
+  if (-not $restarted) { Write-Host '다시 시작하지 못했습니다. 컴퓨터를 다시 켜면 새 설정이 적용됩니다.' -ForegroundColor Yellow }
+}
+
 Write-Host ''
 Write-Host '끝났습니다.' -ForegroundColor Green
 Write-Host '채팅방(Claude Code / Codex / Pi)을 새로 열고 "비서 연결해 줘"라고 말하세요.'
+Write-Host '컴퓨터가 여러 대면 컴퓨터마다 터널(토큰)과 주소를 따로 만드세요. 같은 토큰을 두 대에서 쓰면 연결이 끊깁니다.'
 Write-Host '터널 키나 주소를 바꾸려면 이 파일을 다시 실행하면 됩니다.'

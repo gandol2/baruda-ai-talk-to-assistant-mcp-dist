@@ -5,8 +5,9 @@
  *
  *   pi install <app>/packages/adapters/pi-agent
  *
- * The channel (HTTP server + Quick Tunnel) lives inside the Pi process and nothing listens until
- * `/ai-talk on`. No npm dependencies: only the channel core and Node built-ins.
+ * The channel lives in the shared daemon (packages/daemon): this process only asks it to open or close
+ * and long-polls for events, so nothing here listens and nothing is contacted until `/ai-talk on`.
+ * No npm dependencies: only a few core files and Node built-ins.
  *
  * Verified against Pi 1.12.0 (docs/extensions.md and dist):
  *  - `pi.sendUserMessage` does not expand commands or templates unless asked, so remote text starting
@@ -19,21 +20,14 @@
  */
 
 import { randomBytes } from 'node:crypto'
-import {
-  Channel,
-  ChannelHttpServer,
-  checkForUpdate,
-  createLazyPortBinding,
-  createTunnelFromEnv,
-  detectLang,
-  openFailedText,
-  resolveRequestedPort,
-  updateHowTo,
-  updateLine,
-} from '../../../core/src/index.ts'
-import type { LazyPortBinding, Tunnel, UpdateState } from '../../../core/src/index.ts'
-import { sanitizeTerminal } from '../src/bridge-cli.ts'
-import { piShortId, sanitizePiProject } from '../src/session.ts'
+import { detectLang } from '../../../core/src/channel.ts'
+import type { ChannelStatus, OpenChannelResult } from '../../../core/src/channel.ts'
+import { openFailedText } from '../../../core/src/messages.ts'
+import { checkForUpdate, updateHowTo, updateLine } from '../../../core/src/update.ts'
+import type { UpdateState } from '../../../core/src/update.ts'
+import { sanitizePiProject } from '../src/session.ts'
+import { inOrder, listen, sharedDaemon } from './remote-channel.ts'
+import type { DaemonApi, PiEvent } from './remote-channel.ts'
 
 /** The part of Pi's ExtensionContext used here. */
 export interface PiContext {
@@ -81,7 +75,12 @@ export interface PiApi {
 
 export interface AiTalkExtensionOptions {
   env?: NodeJS.ProcessEnv
-  createTunnel?: () => Tunnel | null
+  /** The shared daemon. Tests pass a fake one. */
+  daemon?: DaemonApi
+  /** Pause after a failed event request. Default 1 s. */
+  retryMs?: number
+  /** How long event requests may keep failing before the connection counts as lost. Default 10 s. */
+  lostAfterMs?: number
   /** Looks for a newer version. */
   lookForUpdate?: () => Promise<UpdateState | null>
   /** How long a sent message may stay without appearing in the session. Default 60 s. */
@@ -117,6 +116,15 @@ const COMPLETIONS = [
   { value: 'status', ko: '연결됐는지 보기', en: 'is it connected?' },
 ]
 
+/** Remove control characters (ESC and friends) and bidi overrides so text cannot disguise the screen.
+ *  Same as in ../src/bridge-cli.ts, copied so that Pi does not load the whole bridge. */
+function sanitizeTerminal(text: string): string {
+  return String(text)
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u2028\u2029]/g, '\n')
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
+}
+
 /** ai-talk MCP tools (the older setup): the same rule applies to them as to our own tools. */
 const CHANNEL_TOOL_RE = /^mcp__ai[_-]talk__channel_(on|off)$/
 
@@ -140,8 +148,17 @@ interface Turn {
 
 interface Live {
   ctx: PiContext
-  channel: Channel
-  port: LazyPortBinding
+  /** Full Pi session id: how the daemon knows this chat. */
+  id: string
+  project: string
+  /** Stops the event loop. */
+  abort: AbortController
+  /** An open was asked of the daemon, so it has to be told to close. */
+  asked: boolean
+  /** An open succeeded: the event loop runs. */
+  listening: boolean
+  /** Why it was torn down, for an open answer that arrives afterwards. */
+  closeReason: 'user_closed' | 'session_ended'
   queue: { messageId: string; content: string }[]
   turn: Turn | null
   connected: boolean
@@ -174,6 +191,8 @@ export function createAiTalkExtension(options: AiTalkExtensionOptions = {}): (pi
         if (state) notify({ ctx }, updateLine(state, 'pi', lang))
       })
     }
+    const daemon = options.daemon ?? sharedDaemon(env)
+    const remote = inOrder(daemon)
     let live: Live | null = null
     // Who the current run belongs to. 'other' sticks until the run settles.
     let run: 'none' | 'user' | 'other' = 'none'
@@ -235,11 +254,13 @@ export function createAiTalkExtension(options: AiTalkExtensionOptions = {}): (pi
       l.expiry = null
     }
 
-    /** Drop the screen state and close channel, tunnel and server. */
+    /** Drop the screen state and close the channel in the daemon. */
     const teardown = async (reason: 'user_closed' | 'session_ended'): Promise<void> => {
       const l = live
       if (!l) return
       live = null
+      l.closeReason = reason
+      l.abort.abort()
       clearTimers(l)
       l.queue.length = 0
       l.turn = null
@@ -247,15 +268,12 @@ export function createAiTalkExtension(options: AiTalkExtensionOptions = {}): (pi
         u.setWidget('ai-talk', undefined)
         u.setStatus('ai-talk', undefined)
       })
-      try {
-        await l.channel.closeChannel(reason)
-      } finally {
-        await l.port.release()
-      }
+      if (l.asked) await remote.send('/pi/close', { id: l.id, reason })
     }
 
-    const reply = (l: Live, text: string, messageId: string): void => {
-      if (l.channel.emitReply(text, messageId) === null) {
+    const reply = async (l: Live, text: string, messageId: string): Promise<void> => {
+      const answer = await remote.send<{ seq: number | null }>('/pi/reply', { id: l.id, text, reply_to: messageId })
+      if (typeof answer?.seq !== 'number') {
         notify(l, t('연결된 비서가 없어 답을 보내지 않았습니다.', 'The answer was not sent: no assistant is connected.'), 'warning')
       }
     }
@@ -279,7 +297,7 @@ export function createAiTalkExtension(options: AiTalkExtensionOptions = {}): (pi
         if (turn.idleSince === null || Date.now() - turn.idleSince < startTimeoutMs) return schedule(l, pollMs)
         l.turn = null
         if (!turn.discarded) {
-          reply(l, t('(Pi 가 이 메시지를 실행하지 못했습니다. Pi 화면을 확인해 주세요.)', '(Pi could not run this message. Check the Pi screen.)'), turn.messageId)
+          void reply(l, t('(Pi 가 이 메시지를 실행하지 못했습니다. Pi 화면을 확인해 주세요.)', '(Pi could not run this message. Check the Pi screen.)'), turn.messageId)
         }
       }
       if (!l.queue.length) return
@@ -346,7 +364,7 @@ export function createAiTalkExtension(options: AiTalkExtensionOptions = {}): (pi
       const turn = l.turn
       if (turn?.started) {
         l.turn = null
-        if (!turn.discarded) reply(l, answerOf(turn, event?.aborted === true), turn.messageId)
+        if (!turn.discarded) void reply(l, answerOf(turn, event?.aborted === true), turn.messageId)
       }
       // Runs requested from inside this handler are deferred by Pi; look again right after it.
       if (l.timer) clearTimeout(l.timer)
@@ -358,7 +376,8 @@ export function createAiTalkExtension(options: AiTalkExtensionOptions = {}): (pi
       const l = live
       const turn = l?.turn
       if (!l || !turn?.started || turn.sealed || turn.discarded) return
-      l.channel.emitApprovalNeeded({
+      void remote.send('/pi/ask', {
+        id: l.id,
         tool_name: String(event?.kind ?? 'prompt'),
         description: sanitizeTerminal(String(event?.title ?? '')).slice(0, 500),
       })
@@ -380,60 +399,79 @@ export function createAiTalkExtension(options: AiTalkExtensionOptions = {}): (pi
     pi.on('session_info_changed', () => {
       const l = live
       if (!l) return
+      if (l.asked) void remote.send('/pi/name', { id: l.id, name: roomName() })
       if (l.invite) showInvite(l)
       else if (l.connected) notify(l, t(`비서에게 이 채팅방은 이제 "${roomName()}" 로 보입니다.`, `Your assistant now sees this chat as "${roomName()}".`))
     })
 
     pi.on('session_shutdown', async () => {
-      await teardown('session_ended')
+      // Pi is waiting to exit: the daemon gets a moment, and watches our pid anyway.
+      let timer: ReturnType<typeof setTimeout> | undefined
+      await Promise.race([
+        teardown('session_ended').then(() => remote.idle()),
+        new Promise<void>(resolve => (timer = setTimeout(resolve, 2_000))),
+      ])
+      clearTimeout(timer)
     })
 
-    const create = (ctx: PiContext): Live => {
-      const sessionId = piShortId(ctx.sessionManager.getSessionId())
-      const tunnel = options.createTunnel ? options.createTunnel() : createTunnelFromEnv(env)
-      const channel: Channel = new Channel({
-        session: {
-          agent: 'pi-agent',
-          project: env.AI_TALK_PROJECT || sanitizePiProject(ctx.cwd),
-          id: () => sessionId,
-          name: roomName,
-        },
-        tunnel,
-        lang,
-        maxWaitSeconds: Number(env.AI_TALK_MAX_WAIT ?? 25),
-        sink: {
-          deliverMessage: (content, meta) => {
-            if (live !== l) throw new Error('the channel is closing')
-            l.queue.push({ content, messageId: meta.message_id })
-            showState(l)
-            pump(l)
-          },
-          notifyStatus: event => {
-            if (live !== l) return
-            if (event === 'connected') {
-              l.connected = true
-              if (l.expiry) clearTimeout(l.expiry)
-              l.expiry = null
-              l.invite = null
-              ui(l, u => u.setWidget('ai-talk', undefined))
-              showState(l)
-              notify(l, `${t('비서가 연결됐습니다.', 'Your assistant is connected.')} ${roomLine()} ${closeNote()}`)
-            } else {
-              notify(l, t('비서가 연결을 끊었습니다.', 'Your assistant disconnected.'))
-              void teardown('user_closed')
-            }
-          },
-          onReset: () => {
-            l.queue.length = 0
-            if (l.turn) l.turn.discarded = true
-            l.connected = false
-          },
+    const create = (ctx: PiContext): Live => ({
+      ctx,
+      id: ctx.sessionManager.getSessionId(),
+      project: env.AI_TALK_PROJECT || sanitizePiProject(ctx.cwd),
+      abort: new AbortController(),
+      asked: false,
+      listening: false,
+      closeReason: 'user_closed',
+      queue: [],
+      turn: null,
+      connected: false,
+      timer: null,
+      expiry: null,
+      invite: null,
+    })
+
+    /** What the daemon reports, in the order it happened. */
+    const onEvent = (l: Live, event: PiEvent): void => {
+      if (live !== l) return
+      if (event.type === 'message') {
+        l.queue.push({ content: event.text, messageId: event.id })
+        showState(l)
+        pump(l)
+      } else if (event.type === 'reset') {
+        l.queue.length = 0
+        if (l.turn) l.turn.discarded = true
+        l.connected = false
+      } else if (event.type === 'connected') {
+        l.connected = true
+        if (l.expiry) clearTimeout(l.expiry)
+        l.expiry = null
+        l.invite = null
+        ui(l, u => u.setWidget('ai-talk', undefined))
+        showState(l)
+        notify(l, `${t('비서가 연결됐습니다.', 'Your assistant is connected.')} ${roomLine()} ${closeNote()}`)
+      } else if (event.type === 'closed') {
+        notify(l, t('비서가 연결을 끊었습니다.', 'Your assistant disconnected.'))
+        void teardown('user_closed')
+      }
+    }
+
+    /** One loop per connection: a new code on the same one must not start a second. */
+    const startListening = (l: Live): void => {
+      if (l.listening) return
+      l.listening = true
+      void listen({
+        daemon,
+        id: l.id,
+        signal: l.abort.signal,
+        retryMs: options.retryMs ?? 1_000,
+        lostMs: options.lostAfterMs ?? 10_000,
+        onEvent: event => onEvent(l, event),
+        onLost: () => {
+          if (live !== l) return
+          notify(l, t('비서 연결이 끊어졌습니다. 다시 연결하려면 "비서 연결해 줘"라고 말해 주세요.', 'The connection to your assistant was lost. Ask to connect your assistant again.'), 'warning')
+          void teardown('user_closed')
         },
       })
-      const server = new ChannelHttpServer(channel, { host: '127.0.0.1', port: resolveRequestedPort(env) })
-      const port = createLazyPortBinding({ server, channel, env, log: () => {} })
-      const l: Live = { ctx, channel, port, queue: [], turn: null, connected: false, timer: null, expiry: null, invite: null }
-      return l
     }
 
     /** Returns what happened, in words for the user. The invite itself only goes to the screen. */
@@ -448,27 +486,22 @@ export function createAiTalkExtension(options: AiTalkExtensionOptions = {}): (pi
         return { ok: false, message }
       }
       try {
-        // The local port is bound only now (never when Pi starts): another chat may hold it.
-        const bound = await l.port.ensure()
+        await daemon.ensure()
+        // An earlier close must reach the daemon first, or it would close what is opened now.
+        await remote.idle()
+        // Disconnected or session changed in the meantime: nothing was asked of the daemon yet.
+        if (live !== l) return cancelled
+        if (!command.local && !l.listening) {
+          ui(l, u => u.setWidget('ai-talk', [t('비서를 연결할 준비를 하고 있습니다. 최대 2분쯤 걸립니다.', 'Getting ready for your assistant. This can take up to 2 minutes.')]))
+        }
+        l.asked = true
+        const body = { id: l.id, project: l.project, name: roomName(), pid: process.pid, seconds: command.seconds, local: command.local, lang }
+        const opened = await daemon.request<OpenChannelResult>('POST', '/pi/open', body, { timeoutMs: 150_000 })
         if (live !== l) {
-          await l.port.release()
+          // This answer may have overtaken the close. A newer connection of this chat is left alone.
+          if (!live) await remote.send('/pi/close', { id: l.id, reason: l.closeReason })
           return cancelled
         }
-        if (!bound.ok) {
-          const message = openFailedText(bound.failure, lang)
-          notify(l, message, 'error')
-          await teardown('user_closed')
-          return { ok: false, message }
-        }
-        const opened = await l.channel.openChannel({
-          seconds: command.seconds,
-          local: command.local,
-          onProgress: () => {
-            if (live === l) ui(l, u => u.setWidget('ai-talk', [t('비서를 연결할 준비를 하고 있습니다. 최대 2분쯤 걸립니다.', 'Getting ready for your assistant. This can take up to 2 minutes.')]))
-          },
-        })
-        // Disconnected or session changed while it was opening.
-        if (live !== l) return cancelled
         if (!opened.ok) {
           if (opened.stage !== 'mode') {
             const message = openFailedText(opened, lang)
@@ -480,6 +513,7 @@ export function createAiTalkExtension(options: AiTalkExtensionOptions = {}): (pi
           notify(l, message, 'warning')
           return { ok: false, message }
         }
+        startListening(l)
         l.connected = opened.warning
         l.invite = { lines: opened.invite.split('\n'), local: opened.local, warning: opened.warning }
         showInvite(l)
@@ -510,16 +544,24 @@ export function createAiTalkExtension(options: AiTalkExtensionOptions = {}): (pi
       }
     }
 
-    const statusText = (): string => {
-      if (!live) return t('지금은 비서와 연결돼 있지 않습니다.', 'No assistant is connected.')
-      const s = live.channel.status()
-      if (s.opening || !s.open) return t('비서를 연결할 준비를 하고 있습니다.', 'Getting ready for your assistant.')
+    const statusText = async (): Promise<string> => {
+      const l = live
+      if (!l) return t('지금은 비서와 연결돼 있지 않습니다.', 'No assistant is connected.')
+      const preparing = t('비서를 연결할 준비를 하고 있습니다.', 'Getting ready for your assistant.')
+      if (!l.listening) return preparing
+      let s: ChannelStatus
+      try {
+        s = await daemon.request<ChannelStatus>('GET', `/pi/status?id=${encodeURIComponent(l.id)}`, undefined, { timeoutMs: 10_000 })
+      } catch {
+        return t('지금은 연결 상태를 확인하지 못했습니다. 잠시 뒤에 다시 물어봐 주세요.', 'Could not check the connection right now. Ask again shortly.')
+      }
+      if (s.opening || !s.open) return preparing
       const who = s.connected
         ? t('비서가 연결돼 있습니다.', 'Your assistant is connected.')
         : s.code
           ? t(`아직 비서가 연결되지 않았습니다. 연결 코드는 ${s.code.secondsLeft}초 동안 쓸 수 있습니다.`, `Not connected yet. The code works for ${s.code.secondsLeft} more seconds.`)
           : t('아직 비서가 연결되지 않았고 연결 코드의 시간이 지났습니다.', 'Not connected, and the code has expired.')
-      const waiting = live.queue.length ? t(` 기다리는 메시지 ${live.queue.length}건.`, ` ${live.queue.length} message(s) waiting.`) : ''
+      const waiting = l.queue.length ? t(` 기다리는 메시지 ${l.queue.length}건.`, ` ${l.queue.length} message(s) waiting.`) : ''
       return `${who}${waiting} ${roomLine()}`
     }
 
@@ -539,7 +581,7 @@ export function createAiTalkExtension(options: AiTalkExtensionOptions = {}): (pi
     const stop = async (): Promise<string> => {
       const was = !!live
       await teardown('user_closed')
-      return was ? t('비서 연결을 끊었습니다.', 'Your assistant is disconnected.') : statusText()
+      return was ? t('비서 연결을 끊었습니다.', 'Your assistant is disconnected.') : await statusText()
     }
 
     // Commands run only from what the user types: remote text is sent without command expansion.
@@ -560,7 +602,7 @@ export function createAiTalkExtension(options: AiTalkExtensionOptions = {}): (pi
             t('사용법: /ai-talk on(연결) · /ai-talk off(끊기) · /ai-talk status(확인). "비서 연결해 줘"라고 말해도 됩니다.', 'Use: /ai-talk on · /ai-talk off · /ai-talk status. You can also just ask: "connect my assistant".'),
           )
         }
-        if (command.action === 'status') return notify(here, statusText())
+        if (command.action === 'status') return notify(here, await statusText())
         if (command.action === 'off') return notify(here, await stop())
         const why = unavailable(ctx)
         if (why) return notify(here, why, 'error')
@@ -617,7 +659,7 @@ export function createAiTalkExtension(options: AiTalkExtensionOptions = {}): (pi
       description: 'Tell whether the remote assistant is connected ("연결됐어?").',
       promptSnippet: 'Check whether the remote assistant is connected ("연결됐어?")',
       parameters: { type: 'object', properties: {} },
-      execute: async () => result(statusText()),
+      execute: async () => result(await statusText()),
     })
   }
 }

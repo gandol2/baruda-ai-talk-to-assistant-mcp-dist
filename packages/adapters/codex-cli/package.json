@@ -1,17 +1,12 @@
 {
   "name": "ai-talk-adapter-codex-cli",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
-  "description": "ai-talk Codex CLI adapter draft — stdio MCP server (mcp_servers config) + Codex app-server bridge, wired to ai-talk-core.",
+  "description": "ai-talk for Codex CLI: tools in the shared daemon, setup for config.toml, and an optional app-server bridge.",
   "main": "src/index.ts",
   "scripts": {
-    "start": "bun src/launch.ts",
     "bridge": "bun src/bridge-cli.ts"
-  },
-  "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.0.0",
-    "zod": "^3.23.0"
   }
 }

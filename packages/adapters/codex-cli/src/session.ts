@@ -10,7 +10,7 @@
  */
 
 import { randomBytes } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { closeSync, openSync, readFileSync, readSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import type { SessionIdentity } from '../../../core/src/index.ts'
@@ -48,6 +48,44 @@ export function readThreadName(codexHome: string, threadId: string): string {
     }
   } catch {}
   return ''
+}
+
+/**
+ * Work folder of a thread, from the first line of its rollout file (sessions/YYYY/MM/DD/rollout-*-<id>.jsonl,
+ * an internal Codex file). '' when it is not found.
+ */
+export function readThreadFolder(codexHome: string, threadId: string): string {
+  // The id is a UUIDv7: it carries the time, the folders carry the local date.
+  const created = parseInt(threadId.replace(/-/g, '').slice(0, 12), 16)
+  if (!/^[0-9a-f-]{36}$/i.test(threadId) || !(created > 0)) return ''
+  for (const shift of [0, -1, 1]) {
+    const day = new Date(created + shift * 86_400_000)
+    if (Number.isNaN(day.getTime())) return ''
+    const dir = join(codexHome, 'sessions', String(day.getFullYear()), String(day.getMonth() + 1).padStart(2, '0'), String(day.getDate()).padStart(2, '0'))
+    try {
+      const file = readdirSync(dir).find(name => name.endsWith(`${threadId}.jsonl`))
+      if (!file) continue
+      const cwd = (JSON.parse(firstLine(join(dir, file))) as { payload?: { cwd?: unknown } }).payload?.cwd
+      return typeof cwd === 'string' ? cwd : ''
+    } catch {}
+  }
+  return ''
+}
+
+function firstLine(file: string): string {
+  const fd = openSync(file, 'r')
+  try {
+    const parts: Buffer[] = []
+    for (;;) {
+      const chunk = Buffer.alloc(64 * 1024)
+      const size = readSync(fd, chunk, 0, chunk.length, null)
+      const end = chunk.subarray(0, size).indexOf(10)
+      parts.push(chunk.subarray(0, end < 0 ? size : end))
+      if (end >= 0 || !size) return Buffer.concat(parts).toString('utf8')
+    }
+  } finally {
+    closeSync(fd)
+  }
 }
 
 export interface CodexSessionOptions {

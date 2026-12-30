@@ -81,7 +81,7 @@ export function openFailedText(failed: Failed, lang: 'ko' | 'en'): string {
       case 'dns_doh':
         return '공용 DNS(DoH)에 닿지 못해 주소를 확인하지 못했습니다. 네트워크에서 DNS(HTTPS)가 막혀 있을 수 있으니 다른 네트워크나 Named Tunnel 을 써 보세요.'
       case 'named_probe':
-        return 'Named Tunnel 주소가 이 채팅에 닿지 못했습니다. AI_TALK_PUBLIC_URL, 터널 토큰, Cloudflare Public Hostname 의 포트(기본 43100)와 로컬 포트가 맞는지 확인해 주세요.'
+        return 'Named Tunnel 주소가 이 채팅에 닿지 못했습니다. AI_TALK_PUBLIC_URL, 터널 토큰, Cloudflare Public Hostname 의 포트(기본 43100)와 로컬 포트가 맞는지 확인해 주세요. 다른 PC 에서 같은 터널 토큰을 쓰고 있어도 이렇게 됩니다(PC 마다 토큰과 주소가 따로 필요합니다).'
       case 'timeout':
         return `연결이 ${stageWord(stage, 'ko')} 단계에서 정해진 시간 안에 끝나지 않았습니다. 잠시 뒤에 다시 "비서 연결해 줘"라고 말해 주세요.`
       case 'tunnel_exit':
@@ -113,7 +113,7 @@ export function openFailedText(failed: Failed, lang: 'ko' | 'en'): string {
     case 'dns_doh':
       return 'The public DNS (DoH) resolvers could not be reached to look up the address. DNS/HTTPS may be blocked on this network — try another network or a Named Tunnel.'
     case 'named_probe':
-      return 'The Named Tunnel address did not reach this chat. Check AI_TALK_PUBLIC_URL, the tunnel token, and that the Cloudflare Public Hostname port (default 43100) matches the local port.'
+      return 'The Named Tunnel address did not reach this chat. Check AI_TALK_PUBLIC_URL, the tunnel token, and that the Cloudflare Public Hostname port (default 43100) matches the local port. The same tunnel token on another PC also causes this: each PC needs its own token and address.'
     case 'timeout':
       return `Connecting timed out at the ${stageWord(stage, 'en')} stage. Please say "connect my assistant" again in a moment.`
     case 'tunnel_exit':

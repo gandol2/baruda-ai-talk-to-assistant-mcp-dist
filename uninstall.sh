@@ -1,6 +1,7 @@
 #!/bin/sh
 # ai-talk-to-assistant-mcp uninstaller (macOS / Linux)
 #   sh uninstall.sh [--dry-run] [--yes]
+# Stops the ai-talk background program first.
 # Removes: the Claude Code plugin + marketplace, the Pi extension, the Codex / Pi "ai-talk" MCP registrations (through each
 # CLI's own remove command; config files are never edited here), the install folder and the session hint files.
 # Exit codes: 0 done, 1 refused or something could not be removed, 2 not confirmed, 3 files are in use.
@@ -41,7 +42,8 @@ main() {
   [ -n "$home_dir" ] || refuse "the install folder is the file system root"
   app_dir="$home_dir/app"
   bin_dir="$home_dir/bin"
-  for dir in "$home_dir" "$app_dir" "$bin_dir"; do
+  runtime_dir="$home_dir/runtime"
+  for dir in "$home_dir" "$app_dir" "$bin_dir" "$runtime_dir"; do
     [ ! -L "$dir" ] || refuse "$dir is a symbolic link"
   done
   if [ -d "$home_dir" ]; then
@@ -62,14 +64,17 @@ main() {
   # ---- session hint folders (same path rules as session-hint.ts) ----
   config_dir="${CLAUDE_CONFIG_DIR:-${user_home:+$user_home/.claude}}"
 
-  # ---- processes that run from the install folder ----
-  blockers=""
+  # ---- background program ----
+  start_script="$app_dir/packages/daemon/src/start.ts"
+  bun=""
   if [ "$ours" = 1 ]; then
-    blockers="$(ps -A -o pid= -o args= 2>/dev/null | AI_TALK_PREFIX="$home_dir/" awk -v me="$$" '
-      index($0, ENVIRON["AI_TALK_PREFIX"]) && $1 != me && /(bun|node|cloudflared)/ && !/uninstall\.sh/ { print "PID " $1 "  " $2 }')" || blockers=""
+    if command -v bun >/dev/null 2>&1; then bun="$(command -v bun)"
+    elif [ -x "${BUN_INSTALL:-$user_home/.bun}/bin/bun" ]; then bun="${BUN_INSTALL:-$user_home/.bun}/bin/bun"
+    fi
   fi
 
   # ---- plan ----
+  if [ "$ours" = 1 ] && [ -f "$start_script" ]; then say "this will stop the ai-talk background program; open connections end."; fi
   say "this will remove:"
   plan_cli claude plugin uninstall ai-talk@ai-talk-local
   plan_cli claude plugin marketplace remove ai-talk-local
@@ -81,6 +86,7 @@ main() {
     for f in "$bin_dir"/cloudflared*; do
       if [ -f "$f" ] || [ -L "$f" ]; then line "delete $f"; fi
     done
+    if [ -d "$runtime_dir" ]; then line "delete $runtime_dir"; fi
     line "delete $home_dir  (only if nothing else is left in it)"
   elif [ "$empty_app" = 1 ]; then
     line "delete $app_dir  (empty)"
@@ -90,16 +96,8 @@ main() {
     line "none   $home_dir does not exist"
   fi
   each_hint_base show_hints
-  if [ -n "$blockers" ]; then
-    say "these processes are running from the install folder:"
-    printf '%s\n' "$blockers" | sed 's/^/  /'
-  fi
 
   if [ "$dry_run" = 1 ]; then say "dry run: nothing was removed."; exit 0; fi
-  if [ -n "$blockers" ]; then
-    say "close the ai-talk channel and the agent sessions that use it, then run this again. Nothing was removed."
-    exit 3
-  fi
   if [ "$yes" != 1 ]; then
     if [ ! -t 0 ]; then say "cannot ask for confirmation here; nothing was removed. Run again with --yes."; exit 2; fi
     printf 'Close ai-talk channels and agent sessions first. Remove the items above? [y/N] '
@@ -108,6 +106,28 @@ main() {
     case "$answer" in y|Y|yes|YES) ;; *) say "cancelled; nothing was removed."; exit 2 ;; esac
   fi
   cd /
+
+  # ---- stop the background program, then see what else is running ----
+  if [ -n "$bun" ] && [ -f "$start_script" ]; then
+    if AI_TALK_HOME="$home_dir" "$bun" "$start_script" --stop </dev/null; then say "stopped the background program"
+    else say "the background program could not be stopped"
+    fi
+  fi
+  blockers=""
+  # Helpers waiting for a message end by themselves once the program is gone.
+  for wait in 1 1 1 0; do
+    [ "$ours" = 1 ] || break
+    blockers="$(ps -A -o pid= -o args= 2>/dev/null | AI_TALK_PREFIX="$home_dir/" awk -v me="$$" '
+      index($0, ENVIRON["AI_TALK_PREFIX"]) && $1 != me && /(bun|node|cloudflared)/ && !/uninstall\.sh/ { print "PID " $1 "  " $2 }')" || blockers=""
+    [ -n "$blockers" ] || break
+    sleep "$wait"
+  done
+  if [ -n "$blockers" ]; then
+    say "these processes are running from the install folder:"
+    printf '%s\n' "$blockers" | sed 's/^/  /'
+    say "close the agent sessions that use ai-talk, then run this again. Nothing was removed."
+    exit 3
+  fi
 
   # ---- registrations ----
   failed=0
@@ -123,6 +143,7 @@ main() {
     for f in "$bin_dir"/cloudflared*; do
       if [ -f "$f" ] || [ -L "$f" ]; then rm -f "$f" || stuck=1; fi
     done
+    if [ -d "$runtime_dir" ]; then rm -rf "$runtime_dir" || stuck=1; fi
     # The markers (and these scripts) go last, so that a run that stops half way can simply be repeated.
     # find and rm never follow symbolic links.
     (cd "$app_dir" && find . ! -type d ! -path ./MANIFEST.txt ! -path ./packages/core/src/channel.ts \

@@ -409,6 +409,11 @@ export class Channel {
     this.port = port
   }
 
+  /** Is this first path segment the address of this channel (open, being checked, or just closed)? */
+  ownsSlug(slug: string): boolean {
+    return sameSecret(slug, this.slug) || sameSecret(slug, this.probe?.slug ?? '') || sameSecret(slug, this.lastSlug)
+  }
+
   get portNumber(): number {
     return this.port
   }
@@ -773,6 +778,11 @@ export class Channel {
     if (!pending) return
     pending.controller.abort(new Error(reason))
     await pending.result.catch(() => {})
+  }
+
+  /** Resolves when a close that is under way (also one the assistant asked for) has finished. */
+  async settled(): Promise<void> {
+    await this.closing
   }
 
   /**
